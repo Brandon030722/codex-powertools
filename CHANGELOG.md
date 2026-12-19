@@ -2,6 +2,15 @@
 
 All notable changes to **Codex Powertools** are documented in this file.
 
+## [0.4.2] - 2026-12-20
+
+### Fixed
+- **Neutral UI Defaults & Naming Cleanup**:
+  - Renamed the default composer working beam palette from `gemini` to `indigo` (`Indigo` / `靛青` across all 8 UI locales).
+  - Renamed the `cat-purr` sound preset to `warm` (`Warm` / `温润` / `溫潤` across all 8 UI locales) and neutralized its localized description.
+  - Replaced pixel-mascot SVG hover titles `Claude` / `Gemini` with neutral `Builder` / `Spark` titles and cleaned an internal CSS comment.
+  - Refreshed showcase screenshots for `v0.4.2` with live-relative countdown timestamps.
+
 ## [0.4.1] - 2026-12-20
 
 ### Added

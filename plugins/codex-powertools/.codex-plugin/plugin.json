@@ -1,6 +1,6 @@
 {
   "name": "codex-powertools",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Local context telemetry, 5h/weekly quota pace & forecast, token/cache/TTFT/TPS analytics, session replay, context DNA, security radar, Git worktree hub, 13 MCP tools, live hooks HUD, and non-invasive CDP desktop overlay for OpenAI Codex.",
   "author": {
     "name": "Brandon030722",
