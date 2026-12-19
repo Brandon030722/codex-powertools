@@ -98,6 +98,7 @@ function safeDecodeParam(raw) {
 function readJsonBody(req, maxBytes = 512 * 1024) {
   return new Promise((resolvePromise, rejectPromise) => {
     const chunks = [];
+    const hardLimit = maxBytes * 8;
     let totalBytes = 0;
     let settled = false;
     const fail = (err, status = 400) => {
@@ -108,9 +109,10 @@ function readJsonBody(req, maxBytes = 512 * 1024) {
     };
     const ct = String(req.headers['content-type'] || '').trim().toLowerCase();
     const contentLength = Number(req.headers['content-length'] || 0);
-    if (contentLength > maxBytes) {
+    let tooLarge = contentLength > maxBytes;
+    if (contentLength > hardLimit) {
       fail(new Error('Payload too large'), 413);
-      try { req.resume(); } catch {}
+      try { req.destroy(); } catch {}
       return;
     }
     if (ct && !ct.includes('application/json') && (contentLength > 0 || req.headers['transfer-encoding'])) {
@@ -121,22 +123,26 @@ function readJsonBody(req, maxBytes = 512 * 1024) {
     req.on('data', chunk => {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
       totalBytes += buf.length;
-      if (settled) {
-        if (totalBytes > maxBytes * 8) {
-          try { req.destroy(); } catch {}
-        }
-        return;
-      }
-      if (totalBytes > maxBytes) {
+      if (totalBytes > hardLimit) {
         chunks.length = 0;
         fail(new Error('Payload too large'), 413);
-        try { req.resume(); } catch {}
+        try { req.destroy(); } catch {}
+        return;
+      }
+      if (settled) return;
+      if (tooLarge || totalBytes > maxBytes) {
+        tooLarge = true;
+        chunks.length = 0;
         return;
       }
       chunks.push(buf);
     });
     req.on('end', () => {
       if (settled) return;
+      if (tooLarge) {
+        fail(new Error('Payload too large'), 413);
+        return;
+      }
       const raw = Buffer.concat(chunks).toString('utf8');
       if (!raw.trim()) { settled = true; resolvePromise({}); return; }
       if (ct && !ct.includes('application/json')) {

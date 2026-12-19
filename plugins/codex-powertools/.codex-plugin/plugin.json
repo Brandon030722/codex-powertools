@@ -26,12 +26,13 @@
     "shortDescription": "Telemetry, quota, replay, security radar & live HUD",
     "longDescription": "Read-only local telemetry dashboard, 5h & weekly quota pace tracker with burn-rate forecast, model/project token & cost breakdown, What-If billing simulator, session replay, context DNA anatomy, security radar, Git worktree command center, full-text rollout search, Markdown export, live hooks HUD, 13 MCP tools, and opt-in external subagent delegation.",
     "developerName": "Brandon030722",
-    "category": "Productivity",
+    "category": "Developer Tools",
     "capabilities": [
       "Interactive",
       "Read"
     ],
     "websiteURL": "https://github.com/Brandon030722/codex-powertools",
+    "supportURL": "https://github.com/Brandon030722/codex-powertools/issues",
     "privacyPolicyURL": "https://github.com/Brandon030722/codex-powertools/blob/main/PRIVACY.md",
     "termsOfServiceURL": "https://github.com/Brandon030722/codex-powertools/blob/main/LICENSE",
     "defaultPrompt": [
