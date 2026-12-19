@@ -11,11 +11,11 @@ export const CURRENCIES = Object.freeze(Object.keys(CURRENCY_META));
 export const TOKEN_UNITS = Object.freeze(['compact', 'zh']);
 export const OVERVIEW_RANGES = Object.freeze(['weeklyQuota', 'today', '24h', 'yesterday', '7d', '30d', 'all']);
 export const USER_BUBBLE_PRESETS = Object.freeze(['accent', 'slate', 'ocean', 'sage', 'sand', 'plum', 'custom']);
-export const WORKING_BEAM_PALETTES = Object.freeze(['gemini', 'aurora', 'colorful', 'neon', 'accent', 'quota']);
+export const WORKING_BEAM_PALETTES = Object.freeze(['indigo', 'aurora', 'colorful', 'neon', 'accent', 'quota']);
 export const SIDEBAR_BEAM_STYLES = Object.freeze(['sweep', 'pulse-inner', 'pulse-outside']);
 export const COMPOSER_QUOTA_MODES = Object.freeze(['auto', '5h', 'weekly', 'dual']);
 export const UPDATE_CHANNELS = Object.freeze(['stable', 'beta']);
-export const SOUND_PRESETS = Object.freeze(['chime', 'cat-purr', 'retro', 'subtle']);
+export const SOUND_PRESETS = Object.freeze(['chime', 'warm', 'retro', 'subtle']);
 
 export const DEFAULT_SETTINGS = Object.freeze({
   // 1. 常规与外观
@@ -35,7 +35,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
 
   // 2. 动效与侧栏
   workingComposerBeam: false,
-  workingBeamPalette: 'gemini',
+  workingBeamPalette: 'indigo',
   workingBeamSpeed: 1.0,
   composerQuotaHalo: false,
   composerQuotaHaloTone: 'semantic',

@@ -232,14 +232,14 @@
 
   function resolveBeamColors(palette) {
     const map = {
-      gemini: ['#635bff', '#3b82f6', '#14b8a6'],
+      indigo: ['#635bff', '#3b82f6', '#14b8a6'],
       aurora: ['#22c55e', '#14b8a6', '#8b5cf6'],
       colorful: ['#f43f5e', '#f59e0b', '#3b82f6'],
       neon: ['#ec4899', '#8b5cf6', '#06b6d4'],
       accent: ['#635bff', '#818cf8', '#635bff'],
       quota: ['#10b981', '#f59e0b', '#ef4444']
     };
-    return map[palette] || map.gemini;
+    return map[palette] || map.indigo;
   }
 
   function ensureNativeStyle() {
@@ -545,7 +545,7 @@
         osc.start(start);
         osc.stop(start + dur + 0.02);
       };
-      if (preset === 'cat-purr') {
+      if (preset === 'warm') {
         playTone(110, t0, 0.28, 'triangle', 0.05);
         playTone(660, t0 + 0.08, 0.14, 'sine', 0.06);
         playTone(880, t0 + 0.2, 0.2, 'sine', 0.05);
@@ -870,9 +870,9 @@
       box = document.createElement('div');
       box.setAttribute(MASCOT_ATTR, '1');
       box.innerHTML = `
-        <svg viewBox="0 0 16 16" title="Claude"><rect x="3" y="4" width="10" height="8" rx="2" fill="#D97757"/><rect x="5" y="7" width="2" height="2" fill="#fff"/><rect x="9" y="7" width="2" height="2" fill="#fff"/><rect x="4" y="12" width="2" height="2" fill="#D97757"/><rect x="10" y="12" width="2" height="2" fill="#D97757"/></svg>
+        <svg viewBox="0 0 16 16" title="Builder"><rect x="3" y="4" width="10" height="8" rx="2" fill="#D97757"/><rect x="5" y="7" width="2" height="2" fill="#fff"/><rect x="9" y="7" width="2" height="2" fill="#fff"/><rect x="4" y="12" width="2" height="2" fill="#D97757"/><rect x="10" y="12" width="2" height="2" fill="#D97757"/></svg>
         <svg viewBox="0 0 16 16" title="Codex"><rect x="3" y="3" width="10" height="10" rx="5" fill="#10B981"/><rect x="5" y="6" width="2" height="2" fill="#fff"/><rect x="9" y="6" width="2" height="2" fill="#fff"/><rect x="6" y="10" width="4" height="1.5" fill="#fff"/></svg>
-        <svg viewBox="0 0 16 16" title="Gemini"><polygon points="8,1 10,6 15,8 10,10 8,15 6,10 1,8 6,6" fill="#7C6FF9"/><circle cx="6.5" cy="7.5" r="0.9" fill="#fff"/><circle cx="9.5" cy="7.5" r="0.9" fill="#fff"/></svg>
+        <svg viewBox="0 0 16 16" title="Spark"><polygon points="8,1 10,6 15,8 10,10 8,15 6,10 1,8 6,6" fill="#7C6FF9"/><circle cx="6.5" cy="7.5" r="0.9" fill="#fff"/><circle cx="9.5" cy="7.5" r="0.9" fill="#fff"/></svg>
       `;
       card.appendChild(box);
     }

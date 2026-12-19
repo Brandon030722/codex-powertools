@@ -306,7 +306,7 @@
       .pt-sess-item.act { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--card)); }
       .pt-sess-title { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-      /* agy-powertools horizontal Settings Navigation + Clean Rows */
+      /* Horizontal Settings Navigation + Clean Rows */
       .pt-settings-nav {
         display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
       }
@@ -492,7 +492,7 @@
       motion: `
         <div class="pt-card">
           <div class="pt-card-head">${L('setGroupMotion')}</div>
-          ${row('beam', L('setBeamTitle'), L('setBeamDesc'), `${sel('workingBeamPalette', [['gemini', L('beamGemini')],['aurora', L('beamAurora')],['colorful', L('beamColorful')],['neon', L('beamNeon')],['accent', L('beamAccent')],['quota', L('beamQuota')]], s.workingBeamPalette)}${chk('workingComposerBeam', s.workingComposerBeam)}`, 'composer working beam')}
+          ${row('beam', L('setBeamTitle'), L('setBeamDesc'), `${sel('workingBeamPalette', [['indigo', L('beamIndigo')],['aurora', L('beamAurora')],['colorful', L('beamColorful')],['neon', L('beamNeon')],['accent', L('beamAccent')],['quota', L('beamQuota')]], s.workingBeamPalette)}${chk('workingComposerBeam', s.workingComposerBeam)}`, 'composer working beam')}
           ${row('halo', L('setHaloTitle'), L('setHaloDesc'), `${sel('composerQuotaHaloTone', [['semantic', L('toneSemantic')],['monochrome', L('toneMono')]], s.composerQuotaHaloTone)}${chk('composerQuotaHalo', s.composerQuotaHalo)}`, 'composer quota halo')}
           ${row('sglow', L('setSidebarGlowTitle'), L('setSidebarGlowDesc'), `${sel('sidebarBeamStyle', [['sweep', L('glowSweep')],['pulse-inner', L('glowPulseInner')],['pulse-outside', L('glowPulseOutside')]], s.sidebarBeamStyle)}${chk('sidebarRunningGlow', s.sidebarRunningGlow)}`, 'sidebar running glow')}
           ${row('smon', L('setSidebarMonTitle'), L('setSidebarMonDesc'), chk('sidebarMonitorGroup', s.sidebarMonitorGroup !== false), 'sidebar monitor')}
@@ -501,7 +501,7 @@
           ${row('rov', L('setRightDrawerTitle'), L('setRightDrawerDesc'), chk('rightOverviewPanel', s.rightOverviewPanel !== false), 'right drawer task overview')}
           ${row('outline', L('setOutlineTitle'), L('setOutlineDesc'), chk('conversationOutline', s.conversationOutline !== false), 'outline rail')}
           ${row('zen', L('setZenTitle'), L('setZenDesc'), chk('zenMode', Boolean(s.zenMode)), 'zen mode focus')}
-          ${row('sound', L('setSoundTitle'), L('setSoundDesc'), `${sel('soundPreset', [['chime', L('soundChime')],['cat-purr', L('soundPurr')],['retro', L('soundRetro')],['subtle', L('soundSubtle')]], s.soundPreset)}${chk('soundAlerts', s.soundAlerts !== false)}<button type="button" class="pt-btn" id="pt-sound-preview">${L('setSoundPreview')}</button>`, 'sound alert chime')}
+          ${row('sound', L('setSoundTitle'), L('setSoundDesc'), `${sel('soundPreset', [['chime', L('soundChime')],['warm', L('soundWarm')],['retro', L('soundRetro')],['subtle', L('soundSubtle')]], s.soundPreset)}${chk('soundAlerts', s.soundAlerts !== false)}<button type="button" class="pt-btn" id="pt-sound-preview">${L('setSoundPreview')}</button>`, 'sound alert chime')}
           ${row('notify', L('setNotifyTitle'), L('setNotifyDesc'), `${sel('notifyMinDurationSec', [[0, L('notifyNow')],[10,'≥10s'],[15,'≥15s'],[30,'≥30s'],[60,'≥60s']], s.notifyMinDurationSec ?? 15)}${chk('desktopNotifications', Boolean(s.desktopNotifications))}<button type="button" class="pt-btn" id="pt-notify-test">${L('setNotifyTest')}</button>`, 'notification macos')}
         </div>
       `,
