@@ -113,7 +113,6 @@ test('server enforces exact-port Origin (403), JSON Content-Type (415), and clea
   const dir = makeTempDir();
   const pluginRoot = resolve(import.meta.dirname, '../plugins/codex-powertools');
   const settingsStore = createSettingsStore(join(dir, 'settings.json'));
-  settingsStore.set({ port: 0 });
   const liveState = createLiveStateStore();
   const profiler = createProfiler();
   const analyticsCache = new Map();
@@ -133,7 +132,8 @@ test('server enforces exact-port Origin (403), JSON Content-Type (415), and clea
     profiler,
     promptStore: { list: () => [], save: () => ({ ok: true }), remove: () => ({ ok: true }) },
     notifier: { notify: async () => ({ ok: true }), test: async () => ({ ok: true }) },
-    analyticsCache
+    analyticsCache,
+    port: 0
   });
   const port = srv.port;
   let sseClient = null;

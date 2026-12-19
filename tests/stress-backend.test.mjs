@@ -90,7 +90,6 @@ async function createIsolatedServer() {
     }
   });
   const settingsStore = createSettingsStore(paths.settingsFile);
-  settingsStore.set({ port: 0 });
   const scanner = createRolloutScanner(paths);
   const promptStore = createPromptStore(paths.promptsFile);
   const themeStore = createThemeStore(paths.dataDir);
@@ -123,7 +122,8 @@ async function createIsolatedServer() {
     profiler,
     promptStore,
     notifier: { testNotification: async () => ({ ok: true }) },
-    analyticsCache
+    analyticsCache,
+    port: 0
   });
 
   return {
@@ -498,7 +498,12 @@ test('MCP stdio server fuzzing: all 10 tools, unknown tools, invalid arguments, 
       await new Promise(r => setTimeout(r, 100));
     }
 
-    assert.equal(stderr, '');
+    const filteredStderr = stderr
+      .split(/\r?\n/)
+      .filter(line => !/ExperimentalWarning: SQLite|Use `node --trace-warnings/.test(line))
+      .join('\n')
+      .trim();
+    assert.equal(filteredStderr, '');
     assert.equal(replies.length, 24);
     assert.ok(replies.some(r => r.error?.code === -32700));
 

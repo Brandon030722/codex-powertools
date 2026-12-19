@@ -218,6 +218,7 @@ export async function startPowertoolsServer({
   promptStore,
   notifier,
   analyticsCache,
+  port: portOverride,
   version = '0.4.0'
 }) {
   const webDir = resolve(paths.pluginRoot, 'web');
@@ -777,7 +778,9 @@ export async function startPowertoolsServer({
     }
   });
 
-  const preferredPort = settingsStore.get().port || 18421;
+  const preferredPort = Number.isInteger(portOverride) && portOverride >= 0 && portOverride <= 65535
+    ? portOverride
+    : (settingsStore.get().port || 18421);
   await new Promise((resolveListen, rejectListen) => {
     const onError = err => {
       if (err.code === 'EADDRINUSE') {
