@@ -1,0 +1,36 @@
+{
+  "name": "codex-powertools",
+  "version": "0.4.0",
+  "license": "MIT",
+  "type": "module",
+  "author": "Brandon030722",
+  "homepage": "https://github.com/Brandon030722/codex-powertools",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Brandon030722/codex-powertools.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Brandon030722/codex-powertools/issues"
+  },
+  "keywords": [
+    "codex",
+    "codex-plugin",
+    "openai-codex",
+    "mcp",
+    "telemetry",
+    "quota",
+    "developer-tools"
+  ],
+  "description": "Local telemetry, quota tracker, session replay, context DNA, security radar, MCP tools, live hooks HUD, and non-invasive CDP desktop overlay plugin for OpenAI Codex.",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "daemon": "node plugins/codex-powertools/scripts/daemon.mjs",
+    "install:local": "node plugins/codex-powertools/scripts/install.mjs",
+    "uninstall:local": "node plugins/codex-powertools/scripts/uninstall.mjs",
+    "probe:cdp": "node plugins/codex-powertools/scripts/probe-cdp.mjs",
+    "create-launcher": "node plugins/codex-powertools/scripts/create-mac-launcher.mjs"
+  }
+}

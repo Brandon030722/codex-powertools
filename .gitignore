@@ -1,0 +1,11 @@
+.DS_Store
+node_modules/
+*.log
+*.tgz
+*.tar.gz
+*.sha256
+.env
+.env.*
+dist/
+tmp/
+coverage/

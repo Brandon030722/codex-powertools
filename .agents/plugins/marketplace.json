@@ -1,0 +1,20 @@
+{
+  "name": "codex-powertools",
+  "interface": {
+    "displayName": "Codex Powertools"
+  },
+  "plugins": [
+    {
+      "name": "codex-powertools",
+      "source": {
+        "source": "local",
+        "path": "./plugins/codex-powertools"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

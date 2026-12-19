@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Codex Powertools HUD</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #0f1422; --card: #161d31; --border: rgba(255,255,255,0.12);
+      --text: #eef2ff; --muted: #94a3b8; --accent: #6d5ef8; --good: #22c55e; --teal: #14b8a6;
+    }
+    @media (prefers-color-scheme: light) {
+      :root { --bg: #f5f7fb; --card: #ffffff; --border: rgba(15,23,42,0.12); --text: #0f172a; --muted: #64748b; }
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 12px; background: var(--bg); color: var(--text); font: 12.5px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .title { font-weight: 600; font-size: 13px; }
+    .muted { color: var(--muted); font-size: 11.5px; }
+    .val { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .bar { height: 7px; border-radius: 999px; background: rgba(127,127,127,0.18); overflow: hidden; margin-top: 6px; }
+    .fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--teal)); }
+    .btn { border: 1px solid var(--border); background: transparent; color: var(--text); border-radius: 6px; padding: 3px 8px; font-size: 11.5px; cursor: pointer; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="stack">
+    <div class="card row">
+      <div>
+        <div class="title">Codex Powertools HUD</div>
+        <div class="muted" id="hud-sub">Loading...</div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button class="btn" id="hud-refresh">刷新</button>
+        <a class="btn" href="/" target="_blank">完整面板</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row"><span class="title">额度状态</span><span class="muted" id="hud-plan">--</span></div>
+      <div style="margin-top:8px;">
+        <div class="row"><span>5h 窗口</span><span id="hud-5h">--</span></div>
+        <div class="bar"><div class="fill" id="bar-5h" style="width:0%"></div></div>
+      </div>
+      <div style="margin-top:8px;">
+        <div class="row"><span>7 天周限额</span><span id="hud-wk">--</span></div>
+        <div class="bar"><div class="fill" id="bar-wk" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row"><span class="title">本轮消耗 & 缓存</span><span class="muted" id="hud-reqs">--</span></div>
+      <div class="row" style="margin-top:8px;">
+        <div><div class="muted">总 Token</div><div class="val" id="hud-tok">--</div></div>
+        <div><div class="muted">缓存命中</div><div class="val" id="hud-hit">--</div></div>
+        <div><div class="muted">平均速率</div><div class="val" id="hud-tps">--</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row"><span class="title">实时 Hooks 活动</span><span class="muted" id="hud-unread">0 未读</span></div>
+      <div id="hud-live" class="muted" style="margin-top:6px;">空闲</div>
+    </div>
+  </div>
+  <script type="module">
+    const fmt = n => n >= 1e6 ? `${(n/1e6).toFixed(2)}M` : n >= 1e3 ? `${(n/1e3).toFixed(1)}K` : String(n || 0);
+    let loading = false;
+    async function load() {
+      if (loading || document.hidden) return;
+      loading = true;
+      try {
+        const [ovRes, stRes] = await Promise.all([fetch('/api/overview'), fetch('/api/status')]);
+        if (!ovRes.ok || !stRes.ok) return;
+        const ov = await ovRes.json();
+        const st = await stRes.json();
+        const q = ov.quota;
+        document.getElementById('hud-sub').textContent = `v${st.version} · ${st.cdp?.mode || 'standby'}`;
+        document.getElementById('hud-plan').textContent = q?.planType || '--';
+        if (q?.fiveHour) {
+          document.getElementById('hud-5h').textContent = `剩余 ${q.fiveHour.remainingPercent}%`;
+          document.getElementById('bar-5h').style.width = `${q.fiveHour.usedPercent}%`;
+        }
+        if (q?.weekly) {
+          document.getElementById('hud-wk').textContent = `剩余 ${q.weekly.remainingPercent}%`;
+          document.getElementById('bar-wk').style.width = `${q.weekly.usedPercent}%`;
+        }
+        const s = ov.summary || {};
+        document.getElementById('hud-reqs').textContent = `${s.requestCount || 0} 请求`;
+        document.getElementById('hud-tok').textContent = fmt(s.totalTokens);
+        document.getElementById('hud-hit').textContent = s.cacheHitPercent != null ? `${s.cacheHitPercent}%` : '--';
+        document.getElementById('hud-tps').textContent = s.avgTps != null ? `${s.avgTps}/s` : '--';
+        const live = st.live;
+        document.getElementById('hud-unread').textContent = `${live?.unreadFinished || 0} 未读`;
+        const running = (live?.activeThreads || []).filter(t => t.status === 'running' || t.status === 'compacting');
+        document.getElementById('hud-live').textContent = running.length
+          ? running.map(t => `${t.threadId.slice(0,8)} (${t.status === 'compacting' ? 'compacting' : (t.currentTool || 'thinking')})`).join(', ')
+          : '当前无运行中任务';
+      } catch {} finally {
+        loading = false;
+      }
+    }
+    document.getElementById('hud-refresh').onclick = load;
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+    load();
+    setInterval(load, 5000);
+  </script>
+</body>
+</html>
