@@ -34,9 +34,12 @@ jobs:
           TAG_NAME: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           ARCHIVE="codex-powertools-${TAG_NAME}.tar.gz"
-          tar --exclude='.git' --exclude='node_modules' --exclude='*.tar.gz' --exclude='*.sha256' -czf "${ARCHIVE}" .
-          sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256"
+          OUT_DIR="${RUNNER_TEMP}"
+          tar --exclude='.git' --exclude='node_modules' --exclude='*.tar.gz' --exclude='*.sha256' -czf "${OUT_DIR}/${ARCHIVE}" .
+          (cd "${OUT_DIR}" && sha256sum "${ARCHIVE}" > "${ARCHIVE}.sha256")
           echo "ARCHIVE=${ARCHIVE}" >> "$GITHUB_ENV"
+          echo "ARCHIVE_PATH=${OUT_DIR}/${ARCHIVE}" >> "$GITHUB_ENV"
+          echo "SHA_PATH=${OUT_DIR}/${ARCHIVE}.sha256" >> "$GITHUB_ENV"
           echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_ENV"
 
       - name: Publish or update GitHub Release
@@ -44,9 +47,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
-            gh release upload "${TAG_NAME}" "${ARCHIVE}" "${ARCHIVE}.sha256" --clobber
+            gh release upload "${TAG_NAME}" "${ARCHIVE_PATH}" "${SHA_PATH}" --clobber
           else
-            gh release create "${TAG_NAME}" "${ARCHIVE}" "${ARCHIVE}.sha256" \
+            gh release create "${TAG_NAME}" "${ARCHIVE_PATH}" "${SHA_PATH}" \
               --title "Codex Powertools ${TAG_NAME}" \
               --generate-notes
           fi
