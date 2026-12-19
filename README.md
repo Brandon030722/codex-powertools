@@ -11,6 +11,7 @@
 <p align="center">
   <strong>English</strong> ·
   <a href="docs/i18n/README.zh-CN.md">简体中文</a> ·
+  <a href="docs/i18n/README.zh-TW.md">繁體中文</a> ·
   <a href="docs/i18n/README.fr.md">Français</a> ·
   <a href="docs/i18n/README.ja.md">日本語</a> ·
   <a href="docs/i18n/README.de.md">Deutsch</a> ·
@@ -19,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.4.0-6D5EF8" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.4.1-6D5EF8" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-14B8A6" />
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22-3B82F6" />
   <img alt="Privacy" src="https://img.shields.io/badge/privacy-local--first-22C55E" />
@@ -58,6 +59,8 @@
 
 ## Core Features
 
+- **8-Language In-App UI (`auto` + live switching)**: Desktop overlay, popovers, right drawer, command palette, web dashboard, HUD, and settings support `auto` (system detection) plus `English`, `简体中文`, `繁體中文`, `Français`, `日本語`, `Deutsch`, `Português`, and `Español`.
+
 - **Native Desktop Integration (Non-Invasive CDP Overlay)**:
   - Sidebar `Powertools` entry, active-run monitor badge, optional `MM-DD` date prefixes, and running-session glow.
   - Composer telemetry bar: context usage ring, speed & cache-hit curve popover, dual 5h/7d quota ring, searchable local Git branch switcher (worktree-aware), and Prompt Vault quick-insert.
@@ -91,7 +94,7 @@ codex plugin add codex-powertools@codex-powertools
 Pin a specific release tag if desired:
 
 ```sh
-codex plugin marketplace add Brandon030722/codex-powertools --ref v0.4.0
+codex plugin marketplace add Brandon030722/codex-powertools --ref v0.4.1
 codex plugin add codex-powertools@codex-powertools
 ```
 

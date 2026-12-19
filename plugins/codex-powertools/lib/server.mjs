@@ -743,8 +743,14 @@ export async function startPowertoolsServer({
       if (rel === 'hud') rel = 'hud.html';
       const targetPath = rel === 'assets/logo.svg'
         ? resolve(paths.pluginRoot, 'assets', 'logo.svg')
-        : resolve(webDir, rel);
-      const allowedRoot = rel === 'assets/logo.svg' ? resolve(paths.pluginRoot, 'assets') : webDir;
+        : rel === 'lib/i18n-data.mjs'
+          ? resolve(paths.pluginRoot, 'lib', 'i18n-data.mjs')
+          : resolve(webDir, rel);
+      const allowedRoot = rel === 'assets/logo.svg'
+        ? resolve(paths.pluginRoot, 'assets')
+        : rel === 'lib/i18n-data.mjs'
+          ? resolve(paths.pluginRoot, 'lib')
+          : webDir;
       const inRoot = targetPath === allowedRoot || targetPath.startsWith(allowedRoot + sep);
       if (!inRoot || !existsSync(targetPath) || !statSync(targetPath).isFile()) {
         sendJson(res, 404, { error: 'Not found' });

@@ -147,7 +147,20 @@
   let renderSeq = 0;
   let threadSeq = 0;
   let lastWorkspaceTheme = '';
+  let lastWorkspaceLang = '';
   let lastOutlineNodes = [];
+
+  function activeLang() {
+    const i18n = globalThis.__codexPowertoolsI18n;
+    const nav = typeof navigator !== 'undefined' ? (navigator.language || '') : '';
+    return i18n ? i18n.resolveLanguage(state?.settings?.language || 'auto', nav) : 'en';
+  }
+
+  function tr(key, vars) {
+    const i18n = globalThis.__codexPowertoolsI18n;
+    const nav = typeof navigator !== 'undefined' ? (navigator.language || '') : '';
+    return i18n ? i18n.t(state?.settings?.language || 'auto', key, vars, nav) : key;
+  }
 
   const esc = s => String(s ?? '')
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;')
@@ -157,8 +170,11 @@
     const v = Number(n) || 0;
     const unit = state?.settings?.tokenUnit || 'compact';
     if (unit === 'zh') {
-      if (v >= 1e8) return `${(v / 1e8).toFixed(2).replace(/\.0+$/, '')}亿`;
-      if (v >= 1e4) return `${(v / 1e4).toFixed(1).replace(/\.0+$/, '')}万`;
+      const lang = activeLang();
+      const wan = lang === 'zh-TW' ? '萬' : '万';
+      const yi = lang === 'zh-TW' ? '億' : '亿';
+      if (v >= 1e8) return `${(v / 1e8).toFixed(2).replace(/\.0+$/, '')}${yi}`;
+      if (v >= 1e4) return `${(v / 1e4).toFixed(1).replace(/\.0+$/, '')}${wan}`;
       return String(Math.round(v));
     }
     if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
@@ -664,8 +680,8 @@
         mon.setAttribute(MONITOR_ATTR, '1');
         btn.parentElement?.insertAdjacentElement('afterend', mon);
       }
-      mon.innerHTML = `<div style="font-weight:600;display:flex;justify-content:space-between;"><span>进行中 (${running.length})</span></div>` +
-        running.slice(0, 3).map(t => `<div style="opacity:0.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">• ${esc(t.threadId.slice(0, 8))} · ${esc(t.currentTool || (t.status === 'compacting' ? '压缩上下文…' : 'thinking'))}</div>`).join('');
+      mon.innerHTML = `<div style="font-weight:600;display:flex;justify-content:space-between;"><span>${esc(tr('monRunning', { n: running.length }))}</span></div>` +
+        running.slice(0, 3).map(t => `<div style="opacity:0.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">• ${esc(t.threadId.slice(0, 8))} · ${esc(t.currentTool || (t.status === 'compacting' ? tr('monCompacting') : 'thinking'))}</div>`).join('');
     } else if (mon) {
       mon.remove();
     }
@@ -878,11 +894,11 @@
       cluster = document.createElement('div');
       cluster.setAttribute(COMPOSER_ATTR, '1');
       cluster.innerHTML = `
-        <button type="button" class="pt-chip" data-pt-chip="context" title="上下文与本会话统计"></button>
-        <button type="button" class="pt-chip" data-pt-chip="speed" title="速率与缓存命中"></button>
-        <button type="button" class="pt-chip" data-pt-chip="quota" title="5h 与周限额"></button>
-        <button type="button" class="pt-chip" data-pt-chip="git" style="display:none;" title="点击切换本地 Git 分支"></button>
-        <button type="button" class="pt-chip" data-pt-chip="prompts" title="提示词弹药库 (快速插入 / ⌘⇧K)"></button>
+        <button type="button" class="pt-chip" data-pt-chip="context"></button>
+        <button type="button" class="pt-chip" data-pt-chip="speed"></button>
+        <button type="button" class="pt-chip" data-pt-chip="quota"></button>
+        <button type="button" class="pt-chip" data-pt-chip="git" style="display:none;"></button>
+        <button type="button" class="pt-chip" data-pt-chip="prompts"></button>
       `;
       if (bar.children.length >= 2) bar.insertBefore(cluster, bar.children[1]);
       else bar.appendChild(cluster);
@@ -902,6 +918,7 @@
     const mutedTone = s.composerIndicatorTone === 'muted';
     const ctxColor = mutedTone ? 'currentColor' : (ctxPct == null ? '#5b5bd6' : ctxPct >= 85 ? '#ef4444' : ctxPct >= 65 ? '#f59e0b' : '#22c55e');
     const ctxEl = cluster.querySelector('[data-pt-chip="context"]');
+    ctxEl.title = tr('chipCtxTitle');
     if (ctxPct != null) {
       ctxEl.style.display = 'inline-flex';
       ctxEl.innerHTML = `${donutSvg(ctxPct, ctxColor)}<span>${ctxPct}%</span>`;
@@ -913,17 +930,18 @@
     const tps = sess?.lastTps ?? sess?.avgTps;
     const hit = ctx?.cacheHitPercent ?? sess?.cacheHitPercent;
     const speedEl = cluster.querySelector('[data-pt-chip="speed"]');
+    speedEl.title = tr('chipSpeedTitle');
     if (tps != null && hit != null) {
       speedEl.style.display = 'inline-flex';
-      speedEl.title = `输出速率 ${tps} tok/s · 缓存命中 ${hit}%`;
+      speedEl.title = tr('chipSpeedTip', { tps, hit });
       speedEl.innerHTML = `${boltSvg()}<span>${Math.round(tps)}/s · ${Math.round(hit)}%</span>`;
     } else if (tps != null) {
       speedEl.style.display = 'inline-flex';
-      speedEl.title = `输出速率 ${tps} tok/s`;
+      speedEl.title = tr('chipSpeedOnlyTip', { tps });
       speedEl.innerHTML = `${boltSvg()}<span>${Math.round(tps)}/s</span>`;
     } else if (hit != null) {
       speedEl.style.display = 'inline-flex';
-      speedEl.title = `上下文缓存命中 ${hit}%`;
+      speedEl.title = tr('chipCacheOnlyTip', { hit });
       speedEl.innerHTML = `${boltSvg()}<span>${Math.round(hit)}%</span>`;
     } else {
       speedEl.style.display = 'none';
@@ -934,22 +952,22 @@
     const fhRem = q?.fiveHour?.remainingPercent ?? null;
     const qMode = s.composerQuotaMode || 'dual';
     let qLabel = '--';
-    let qTitle = '5h 与周限额';
+    let qTitle = tr('chipQuotaTitle');
     if (qMode === 'weekly' && wkRem != null) {
       qLabel = `7d ${wkRem}%`;
-      qTitle = `7d 周限额剩余 ${wkRem}%`;
+      qTitle = tr('chipQuota7dOnly', { rem: wkRem });
     } else if (qMode === '5h' && fhRem != null) {
       qLabel = `5h ${fhRem}%`;
-      qTitle = `5h 窗口剩余 ${fhRem}%`;
+      qTitle = tr('chipQuota5hOnly', { rem: fhRem });
     } else if (wkRem != null && fhRem != null) {
       qLabel = `${fhRem}% / ${wkRem}%`;
-      qTitle = `5h 窗口剩余 ${fhRem}% · 7d 周限额剩余 ${wkRem}%`;
+      qTitle = tr('chipQuotaDual', { fh: fhRem, wk: wkRem });
     } else if (wkRem != null) {
       qLabel = `7d ${wkRem}%`;
-      qTitle = `7d 周限额剩余 ${wkRem}%`;
+      qTitle = tr('chipQuota7dOnly', { rem: wkRem });
     } else if (fhRem != null) {
       qLabel = `5h ${fhRem}%`;
-      qTitle = `5h 窗口剩余 ${fhRem}%`;
+      qTitle = tr('chipQuota5hOnly', { rem: fhRem });
     }
     const qEl = cluster.querySelector('[data-pt-chip="quota"]');
     qEl.title = qTitle;
@@ -959,13 +977,15 @@
     if (s.composerGitPill !== false && sess?.gitBranch) {
       gitEl.style.display = 'inline-flex';
       const brName = sess.gitBranch.slice(0, 14) + (sess.gitDirtyCount ? '*' : '');
-      gitEl.title = `Git 分支: ${sess.gitBranch} (点击切换)`;
+      gitEl.title = tr('chipGitBranchTip', { branch: sess.gitBranch });
       gitEl.innerHTML = `${gitBranchSvg()}<span class="pt-chip-lbl">${esc(brName)}</span>`;
     } else {
+      gitEl.title = tr('chipGitTitle');
       gitEl.style.display = 'none';
     }
     const promptsEl = cluster.querySelector('[data-pt-chip="prompts"]');
     if (promptsEl) {
+      promptsEl.title = tr('chipPromptsTitle');
       promptsEl.innerHTML = `${promptsSvg()}`;
     }
     return true;
@@ -997,18 +1017,18 @@
       const gitData = sess?.cwd ? await rpc('listGitBranches', { cwd: sess.cwd }).catch(() => ({ isRepo: false, branches: [] })) : { isRepo: false, branches: [] };
       if (disposed || mySeq !== popoverSeq) return;
       bodyHtml = `
-        <div class="hd"><span>本地 Git 分支切换</span><span class="muted">${esc(gitData.repoName || '')}</span></div>
+        <div class="hd"><span>${esc(tr('popGitTitle'))}</span><span class="muted">${esc(gitData.repoName || '')}</span></div>
         <div class="inp-wrap">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.55;flex:none;"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>
-          <input class="inp" id="pt-git-search" placeholder="筛选分支名称…"/>
+          <input class="inp" id="pt-git-search" placeholder="${esc(tr('popGitFilterPh'))}"/>
         </div>
         <div id="pt-git-list" style="max-height:230px;overflow-y:auto;padding-bottom:8px;margin-top:6px;display:flex;flex-direction:column;gap:2px;">
           ${(gitData.branches || []).map(b => `
             <button class="brow ${b.occupiedByWorktree ? 'occ' : ''} ${b.current ? 'cur' : ''}" data-branch="${esc(b.name)}" ${b.occupiedByWorktree ? 'disabled' : ''}>
               <span style="display:inline-flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${gitBranchSvg(12)}<span style="overflow:hidden;text-overflow:ellipsis;">${esc(b.name)}</span></span>
-              <span class="muted" style="flex:none;">${b.occupiedByWorktree ? 'Worktree 占用' : (b.current ? '当前' : esc(b.relDate || ''))}</span>
+              <span class="muted" style="flex:none;">${b.occupiedByWorktree ? esc(tr('popGitWorktree')) : (b.current ? esc(tr('popGitCurrent')) : esc(b.relDate || ''))}</span>
             </button>
-          `).join('') || '<div class="muted" style="padding:10px 4px;text-align:center;">无本地分支</div>'}
+          `).join('') || `<div class="muted" style="padding:10px 4px;text-align:center;">${esc(tr('popGitEmpty'))}</div>`}
         </div>
         <div id="pt-git-msg" class="muted" style="margin-top:4px;"></div>
       `;
@@ -1017,21 +1037,21 @@
       const mb = sess?.modelBreakdown || [];
       const dna = Array.isArray(sess?.contextAnatomy) ? sess.contextAnatomy : [];
       bodyHtml = `
-        <div class="hd"><span>当前会话遥测</span><span class="muted">${esc(sess?.model || '--')}</span></div>
-        <div class="kv"><span>上下文占用</span><strong>${ctx ? `${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens || 0)} (${ctx.usedPercent ?? '--'}%)` : '--'}</strong></div>
+        <div class="hd"><span>${esc(tr('popCtxTitle'))}</span><span class="muted">${esc(sess?.model || '--')}</span></div>
+        <div class="kv"><span>${esc(tr('popCtxUsed'))}</span><strong>${ctx ? `${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens || 0)} (${ctx.usedPercent ?? '--'}%)` : '--'}</strong></div>
         ${dna.length ? (() => {
-          const shortLabels = { system: '系统规则', tools: '工具调用', assistant: '模型回复', user: '用户输入', reasoning: '思考摘要' };
-          return `<div style="margin:3px 0 5px;"><div style="display:flex;height:6px;border-radius:9999px;overflow:hidden;background:rgba(127,127,127,0.16);">${dna.filter(x => x.sharePercent > 0).map(x => `<span title="${esc(x.label)} ${x.sharePercent}%" style="width:${x.sharePercent}%;background:${x.color};display:block;"></span>`).join('')}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:10.5px;color:${dark ? '#98a2b3' : '#667085'};">${dna.slice(0, 4).map(x => `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:6px;height:6px;border-radius:50%;background:${x.color};display:inline-block;"></i>${esc(shortLabels[x.key] || x.label)} ${x.sharePercent}%</span>`).join('')}</div></div>`;
+          const shortLabels = { system: tr('dnaSys'), tools: tr('dnaTools'), assistant: tr('dnaAssistant'), user: tr('dnaUser'), reasoning: tr('dnaReasoning') };
+          return `<div style="margin:3px 0 5px;"><div style="display:flex;height:6px;border-radius:9999px;overflow:hidden;background:rgba(127,127,127,0.16);">${dna.filter(x => x.sharePercent > 0).map(x => `<span title="${esc(shortLabels[x.key] || x.label)} ${x.sharePercent}%" style="width:${x.sharePercent}%;background:${x.color};display:block;"></span>`).join('')}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:10.5px;color:${dark ? '#98a2b3' : '#667085'};">${dna.slice(0, 4).map(x => `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:6px;height:6px;border-radius:50%;background:${x.color};display:inline-block;"></i>${esc(shortLabels[x.key] || x.label)} ${x.sharePercent}%</span>`).join('')}</div></div>`;
         })() : ''}
-        <div class="kv"><span>会话总计</span><strong>${fmtTokens(sess?.totalTokens || 0)}</strong></div>
-        <div class="kv"><span>新输入 / 缓存命中</span><strong>${fmtTokens(sess?.newInputTokens || 0)} / ${fmtTokens(sess?.cacheReadTokens || 0)}</strong></div>
-        <div class="kv"><span>输出 (含推理)</span><strong>${fmtTokens(sess?.outputTokens || 0)} (${fmtTokens(sess?.reasoningTokens || 0)})</strong></div>
-        <div class="kv"><span>参考费用 / 缓存节省</span><strong>${fmtMoney(sess?.costUsd || 0)} / ${fmtMoney(sess?.cacheSavingsUsd || 0)}</strong></div>
+        <div class="kv"><span>${esc(tr('popCtxTotal'))}</span><strong>${fmtTokens(sess?.totalTokens || 0)}</strong></div>
+        <div class="kv"><span>${esc(tr('popCtxSplit'))}</span><strong>${fmtTokens(sess?.newInputTokens || 0)} / ${fmtTokens(sess?.cacheReadTokens || 0)}</strong></div>
+        <div class="kv"><span>${esc(tr('popCtxOutput'))}</span><strong>${fmtTokens(sess?.outputTokens || 0)} (${fmtTokens(sess?.reasoningTokens || 0)})</strong></div>
+        <div class="kv"><span>${esc(tr('popCtxCost'))}</span><strong>${fmtMoney(sess?.costUsd || 0)} / ${fmtMoney(sess?.cacheSavingsUsd || 0)}</strong></div>
         ${mb.length > 1 ? `<div style="margin-top:6px;border-top:1px solid rgba(127,127,127,0.16);padding-top:4px;">${mb.map(m => `<div class="kv"><span>${esc(m.model)}</span><span>${fmtTokens(m.tokens)}</span></div>`).join('')}</div>` : ''}
         <div class="actions">
-          <button class="btn" id="pt-copy-md">复制 Markdown</button>
-          <button class="btn" id="pt-copy-fork">复制 Fork</button>
-          <button class="btn primary" id="pt-open-panel">打开面板</button>
+          <button class="btn" id="pt-copy-md">${esc(tr('popCtxCopyMd'))}</button>
+          <button class="btn" id="pt-copy-fork">${esc(tr('popCtxCopyFork'))}</button>
+          <button class="btn primary" id="pt-open-panel">${esc(tr('popCtxOpenPanel'))}</button>
         </div>
       `;
     } else if (kind === 'speed') {
@@ -1040,18 +1060,18 @@
       const tpsPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${(P + i * step).toFixed(1)},${(H - P - ((p.tps || 0) / maxTps) * (H - P * 2)).toFixed(1)}`).join(' ');
       const hitPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${(P + i * step).toFixed(1)},${(H - P - ((p.cacheHitPercent || 0) / 100) * (H - P * 2)).toFixed(1)}`).join(' ');
       bodyHtml = `
-        <div class="hd"><span>速率 & 缓存命中双曲线</span><span class="muted">TTFT ${sess?.avgTtftMs ?? '--'}ms</span></div>
-        <div class="kv"><span>最近 / 平均速率</span><strong>${sess?.lastTps ?? '--'} / ${sess?.avgTps ?? '--'} tok/s</strong></div>
-        <div class="kv"><span>缓存命中率</span><strong>${sess?.cacheHitPercent ?? '--'}%</strong></div>
-        ${pts.length ? `<svg viewBox="0 0 ${W} ${H}" width="100%" height="78" style="margin-top:6px;"><path d="${hitPath}" fill="none" stroke="#10b981" stroke-width="1.8" stroke-dasharray="3 2"/><path d="${tpsPath}" fill="none" stroke="#5b5bd6" stroke-width="2.2"/></svg>` : '<div class="muted" style="margin-top:6px;">暂无曲线样本</div>'}
+        <div class="hd"><span>${esc(tr('popSpeedTitle'))}</span><span class="muted">TTFT ${sess?.avgTtftMs ?? '--'}ms</span></div>
+        <div class="kv"><span>${esc(tr('popSpeedLastAvg'))}</span><strong>${sess?.lastTps ?? '--'} / ${sess?.avgTps ?? '--'} tok/s</strong></div>
+        <div class="kv"><span>${esc(tr('popSpeedHit'))}</span><strong>${sess?.cacheHitPercent ?? '--'}%</strong></div>
+        ${pts.length ? `<svg viewBox="0 0 ${W} ${H}" width="100%" height="78" style="margin-top:6px;"><path d="${hitPath}" fill="none" stroke="#10b981" stroke-width="1.8" stroke-dasharray="3 2"/><path d="${tpsPath}" fill="none" stroke="#5b5bd6" stroke-width="2.2"/></svg>` : `<div class="muted" style="margin-top:6px;">${esc(tr('popSpeedEmpty'))}</div>`}
       `;
     } else if (kind === 'prompts') {
       const list = state?.prompts || [];
       bodyHtml = `
-        <div class="hd"><span>提示词弹药库</span><span class="muted">${list.length} 条模板</span></div>
+        <div class="hd"><span>${esc(tr('popPromptsTitle'))}</span><span class="muted">${esc(tr('popPromptsCount', { n: list.length }))}</span></div>
         <div class="inp-wrap">
           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="opacity:0.55;flex:none;"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14" stroke-linecap="round"/></svg>
-          <input class="inp" id="pt-pop-prompt-search" placeholder="筛选模板（支持 {{branch}}/{{project}}）…"/>
+          <input class="inp" id="pt-pop-prompt-search" placeholder="${esc(tr('popPromptsFilterPh'))}"/>
         </div>
         <div id="pt-pop-prompt-list" style="max-height:240px;overflow-y:auto;padding-bottom:8px;margin-top:6px;display:flex;flex-direction:column;gap:2px;">
           ${list.map(p => `
@@ -1059,21 +1079,21 @@
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(p.title)}</span>
               <span class="muted" style="flex:none;">${esc(p.category || 'custom')}</span>
             </button>
-          `).join('') || '<div class="muted" style="padding:10px 4px;text-align:center;">暂无模板</div>'}
+          `).join('') || `<div class="muted" style="padding:10px 4px;text-align:center;">${esc(tr('popPromptsEmpty'))}</div>`}
         </div>
-        <div class="actions"><button class="btn primary" id="pt-open-vault">打开弹药库管理</button></div>
+        <div class="actions"><button class="btn primary" id="pt-open-vault">${esc(tr('popPromptsManage'))}</button></div>
       `;
     } else {
       const pace = q?.sevenDayPace;
       const fc = state?.quotaForecast;
       bodyHtml = `
-        <div class="hd"><span>Codex 额度详情</span><span class="muted">${esc(q?.planType || '--')}</span></div>
-        ${q?.fiveHour ? `<div class="kv"><span>5h 窗口剩余</span><strong>${q.fiveHour.remainingPercent}% (重置 ${fmtCountdown(q.fiveHour.resetsAt)})</strong></div>` : ''}
-        ${q?.weekly ? `<div class="kv"><span>周限额剩余</span><strong>${q.weekly.remainingPercent}% (重置 ${fmtCountdown(q.weekly.resetsAt)})</strong></div>` : ''}
-        ${pace ? `<div class="kv"><span>7 天匀速节奏</span><strong>进度 ${pace.elapsedPercent}% vs 已用 ${pace.usedPercent}% (${pace.paceDelta >= 0 ? '+' : ''}${pace.paceDelta}%)</strong></div>` : ''}
-        ${fc?.available ? `<div class="kv"><span>燃烧预测</span><strong>${fc.weeklyPctPerHour ?? '--'}%/h · 续航 ${fc.projectedHoursLeft != null ? `${fc.projectedHoursLeft}h` : '--'}</strong></div>` : ''}
+        <div class="hd"><span>${esc(tr('popQuotaTitle'))}</span><span class="muted">${esc(q?.planType || '--')}</span></div>
+        ${q?.fiveHour ? `<div class="kv"><span>${esc(tr('popQuota5h'))}</span><strong>${q.fiveHour.remainingPercent}% (${esc(tr('popQuotaReset', { in: fmtCountdown(q.fiveHour.resetsAt) }))})</strong></div>` : ''}
+        ${q?.weekly ? `<div class="kv"><span>${esc(tr('popQuota7d'))}</span><strong>${q.weekly.remainingPercent}% (${esc(tr('popQuotaReset', { in: fmtCountdown(q.weekly.resetsAt) }))})</strong></div>` : ''}
+        ${pace ? `<div class="kv"><span>${esc(tr('popQuotaPace'))}</span><strong>${esc(tr('popQuotaPaceVal', { el: pace.elapsedPercent, used: pace.usedPercent, delta: `${pace.paceDelta >= 0 ? '+' : ''}${pace.paceDelta}` }))}</strong></div>` : ''}
+        ${fc?.available ? `<div class="kv"><span>${esc(tr('popQuotaForecast'))}</span><strong>${esc(tr('popQuotaForecastVal', { rate: `${fc.weeklyPctPerHour ?? '--'}%`, hrs: fc.projectedHoursLeft != null ? `${fc.projectedHoursLeft}h` : '--' }))}</strong></div>` : ''}
         <div class="kv"><span>Reset Credits</span><strong>${q?.resetCreditsAvailable ?? 0}</strong></div>
-        <div class="actions"><button class="btn" id="pt-refresh-quota">实时刷新</button><button class="btn primary" id="pt-open-panel">完整统计</button></div>
+        <div class="actions"><button class="btn" id="pt-refresh-quota">${esc(tr('popQuotaRefresh'))}</button><button class="btn primary" id="pt-open-panel">${esc(tr('popQuotaFull'))}</button></div>
       `;
     }
 
@@ -1114,7 +1134,7 @@
       });
     }
     shadow.getElementById('pt-refresh-quota')?.addEventListener('click', async e => {
-      e.currentTarget.textContent = '刷新中...';
+      e.currentTarget.textContent = tr('popQuotaRefreshing');
       await rpc('refreshQuota').catch(() => {});
       state = await rpc('getState', { threadId: lastActiveThreadId }).catch(() => state);
       closePopover();
@@ -1125,9 +1145,9 @@
       const btn = e.currentTarget;
       try {
         await navigator.clipboard.writeText(sess.forkCommand);
-        if (btn?.isConnected) btn.textContent = '已复制 ✓';
+        if (btn?.isConnected) btn.textContent = tr('btnCopied');
       } catch {
-        if (btn?.isConnected) btn.textContent = '复制失败';
+        if (btn?.isConnected) btn.textContent = tr('btnCopyFailed');
       }
     });
     shadow.getElementById('pt-copy-md')?.addEventListener('click', async e => {
@@ -1137,10 +1157,10 @@
         const res = await rpc('exportMarkdown', { threadId: sess.threadId });
         if (res?.markdown) {
           await navigator.clipboard.writeText(res.markdown);
-          if (btn?.isConnected) btn.textContent = '已复制 ✓';
+          if (btn?.isConnected) btn.textContent = tr('btnCopied');
         }
       } catch {
-        if (btn?.isConnected) btn.textContent = '复制失败';
+        if (btn?.isConnected) btn.textContent = tr('btnCopyFailed');
       }
     });
     shadow.getElementById('pt-git-search')?.addEventListener('input', e => {
@@ -1159,7 +1179,7 @@
           closePopover();
           renderAllAnchors();
         } else if (msg) {
-          msg.textContent = res.error || '切换失败';
+          msg.textContent = res.error || tr('popGitFail');
         }
       });
     }
@@ -1194,7 +1214,7 @@
       btn = document.createElement('button');
       btn.type = 'button';
       btn.setAttribute(RIGHT_BTN_ATTR, '1');
-      btn.title = '打开/收起右侧任务概览';
+      btn.title = tr('rdBtnTitle');
       btn.addEventListener('click', e => {
         e.preventDefault();
         e.stopPropagation();
@@ -1218,6 +1238,7 @@
     }
 
     const running = (state?.live?.activeThreads || []).some(t => t.status === 'running' || t.status === 'compacting');
+    btn.title = tr('rdBtnTitle');
     btn.setAttribute('aria-pressed', rightDrawerOpen ? 'true' : 'false');
     btn.innerHTML = `${rightPanelSvg(15)}<span class="pt-rbtn-dot" style="background:${running ? '#5b5bd6' : '#22c55e'};"></span>`;
     if (rightDrawerOpen && !workspaceOpen) renderRightDrawer();
@@ -1252,7 +1273,7 @@
     const q = state?.quota;
     const live = (state?.live?.activeThreads || []).find(t => t.threadId === sess?.threadId);
     const isRunning = live?.status === 'running' || live?.status === 'compacting';
-    const phase = live?.status === 'compacting' ? '上下文压缩中' : live?.currentTool ? `执行工具: ${live.currentTool}` : live?.status === 'running' ? '思考与生成中' : '空闲待命';
+    const phase = live?.status === 'compacting' ? tr('rdPhaseCompact') : live?.currentTool ? tr('rdPhaseTool', { tool: live.currentTool }) : live?.status === 'running' ? tr('rdPhaseThinking') : tr('rdPhaseIdle');
     const orbColor = live?.status === 'running' ? '#5b5bd6' : live?.status === 'compacting' ? '#d97706' : '#10b981';
     const recentTools = (sess?.recentTools || []).slice(-6).reverse();
     const ctxPct = sess?.latestContext?.usedPercent;
@@ -1296,8 +1317,8 @@
       </style>
       <div class="panel">
         <div class="hd-bar">
-          <span class="hd-title">${rightPanelSvg(15)}<span>任务概览</span></span>
-          <button class="icon-btn" id="pt-rd-close" title="收起">
+          <span class="hd-title">${rightPanelSvg(15)}<span>${esc(tr('rdTitle'))}</span></span>
+          <button class="icon-btn" id="pt-rd-close" title="${esc(tr('rdCloseTitle'))}">
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
           </button>
         </div>
@@ -1306,26 +1327,26 @@
             <div class="orb"></div>
             <div style="min-width:0;flex:1;">
               <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(phase)}</div>
-              <div class="muted">${esc(sess?.model || '--')} · 轮次 ${sess?.turnCount || 0}${ctxPct != null ? ` · 上下文 ${ctxPct}%` : ''}</div>
+              <div class="muted">${esc(sess?.model || '--')} · ${esc(tr('rdTurns', { n: sess?.turnCount || 0 }))}${ctxPct != null ? ` · ${esc(tr('rdCtxPct', { pct: ctxPct }))}` : ''}</div>
             </div>
           </div>
           <div class="dots">${Array.from({ length: 20 }, (_, i) => `<span class="pip ${i < filledPips ? 'on' : ''}"></span>`).join('')}</div>
         </div>
         <div class="card">
-          <div class="card-hd"><span>当前额度</span><span class="muted">${esc(q?.planType || '--')}</span></div>
-          ${q?.fiveHour ? `<div><div class="kv"><span>5h 窗口</span><strong>剩余 ${q.fiveHour.remainingPercent}%</strong></div><div class="track"><div class="fill" style="width:${q.fiveHour.usedPercent}%"></div></div></div>` : ''}
-          ${q?.weekly ? `<div><div class="kv"><span>7d 周限额</span><strong>剩余 ${q.weekly.remainingPercent}%</strong></div><div class="track"><div class="fill" style="width:${q.weekly.usedPercent}%"></div></div></div>` : ''}
-          ${!q?.fiveHour && !q?.weekly ? '<div class="muted">暂无额度样本</div>' : ''}
+          <div class="card-hd"><span>${esc(tr('rdQuotaTitle'))}</span><span class="muted">${esc(q?.planType || '--')}</span></div>
+          ${q?.fiveHour ? `<div><div class="kv"><span>${esc(tr('ovFiveHourWindow'))}</span><strong>${esc(tr('hudLeft', { rem: q.fiveHour.remainingPercent }))}</strong></div><div class="track"><div class="fill" style="width:${q.fiveHour.usedPercent}%"></div></div></div>` : ''}
+          ${q?.weekly ? `<div><div class="kv"><span>${esc(tr('ovWeeklyWindow'))}</span><strong>${esc(tr('hudLeft', { rem: q.weekly.remainingPercent }))}</strong></div><div class="track"><div class="fill" style="width:${q.weekly.usedPercent}%"></div></div></div>` : ''}
+          ${!q?.fiveHour && !q?.weekly ? `<div class="muted">${esc(tr('rdNoQuota'))}</div>` : ''}
         </div>
         <div class="card">
-          <div class="card-hd"><span>最近工具调用</span><span class="muted">${sess?.recentTools?.length || 0}</span></div>
-          ${recentTools.length ? `<div class="trail">${recentTools.map(tc => `<div class="t-row"><span class="t-dot ${esc(tc.status)}"></span><span class="t-name">${esc(tc.name)}</span><span class="muted">${esc(tc.status)}</span></div>`).join('')}</div>` : '<div class="muted">暂无工具记录</div>'}
+          <div class="card-hd"><span>${esc(tr('rdRecentTools'))}</span><span class="muted">${sess?.recentTools?.length || 0}</span></div>
+          ${recentTools.length ? `<div class="trail">${recentTools.map(tc => `<div class="t-row"><span class="t-dot ${esc(tc.status)}"></span><span class="t-name">${esc(tc.name)}</span><span class="muted">${esc(tc.status)}</span></div>`).join('')}</div>` : `<div class="muted">${esc(tr('rdNoTools'))}</div>`}
         </div>
         <div class="card">
-          <div class="card-hd"><span>关联 Subagents</span><span class="muted">${sess?.subagents?.length || 0}</span></div>
-          ${(sess?.subagents || []).map(sub => `<div class="kv"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(sub.name)}</span><span class="muted">${fmtTokens(sub.totalTokens)}</span></div>`).join('') || '<div class="muted">无子智能体</div>'}
+          <div class="card-hd"><span>${esc(tr('rdSubagents'))}</span><span class="muted">${sess?.subagents?.length || 0}</span></div>
+          ${(sess?.subagents || []).map(sub => `<div class="kv"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(sub.name)}</span><span class="muted">${fmtTokens(sub.totalTokens)}</span></div>`).join('') || `<div class="muted">${esc(tr('rdNoSubagents'))}</div>`}
         </div>
-        <button class="full-btn" id="pt-rd-full">${boltSvg(13)}<span>打开完整 Powertools 面板</span></button>
+        <button class="full-btn" id="pt-rd-full">${boltSvg(13)}<span>${esc(tr('rdOpenFull'))}</span></button>
       </div>
     `;
     if (prevPanelScrollTop > 0) {
@@ -1428,6 +1449,7 @@
     if (!workspaceOpen) {
       exportModalOpen = false;
       lastWorkspaceTheme = '';
+      lastWorkspaceLang = '';
       if (workspaceResizeObs) { workspaceResizeObs.disconnect(); workspaceResizeObs = null; }
       document.documentElement.removeAttribute('data-pt-workspace-open');
       clearMainFrameAttrs();
@@ -1453,7 +1475,7 @@
       const sh = host.attachShadow({ mode: 'open' });
       const dark = currentThemeMode() === 'dark';
       const bg = detectSurfaceBackground();
-      sh.innerHTML = `<div style="width:100%;height:100%;display:grid;place-items:center;background:${bg};color:${dark ? '#eef2f8' : '#1a1c1f'};font:13.5px -apple-system,BlinkMacSystemFont,sans-serif;">正在加载 Codex Powertools…</div>`;
+      sh.innerHTML = `<div style="width:100%;height:100%;display:grid;place-items:center;background:${bg};color:${dark ? '#eef2f8' : '#1a1c1f'};font:13.5px -apple-system,BlinkMacSystemFont,sans-serif;">${esc(tr('loadingWorkspace'))}</div>`;
     } else {
       syncWorkspaceBounds(host);
     }
@@ -1504,6 +1526,7 @@
     const myRenderSeq = ++renderSeq;
     const activeTheme = currentThemeMode();
     lastWorkspaceTheme = activeTheme;
+    lastWorkspaceLang = activeLang();
     await Promise.all([
       cachedOverview ? Promise.resolve() : fetchOverviewData(),
       cachedSessions.length ? Promise.resolve() : rpc('listSessions', { limit: 100 }).then(r => { cachedSessions = r?.sessions || []; }).catch(() => {}),
@@ -1748,24 +1771,24 @@
     const s = state?.settings || {};
 
     const items = [
-      { id: 'tab-overview', group: '工作区面板', label: '打开 概览', hint: 'Overview', run: () => { activeTab = 'overview'; void toggleWorkspace(true); } },
-      { id: 'tab-insights', group: '工作区面板', label: '打开 洞察（编码人格 / 缓存体检 / 站会日报 / 工具画像）', hint: 'Insights', run: () => { activeTab = 'insights'; void toggleWorkspace(true); } },
-      { id: 'tab-whatif', group: '工作区面板', label: '打开 模型账单平行宇宙模拟器 (What-If)', hint: 'What-If', run: () => { activeTab = 'insights'; insightsSubTab = 'what-if'; void toggleWorkspace(true); } },
-      { id: 'tab-security', group: '工作区面板', label: '打开 本地敏感凭证与高危命令安全雷达', hint: 'Security', run: () => { activeTab = 'insights'; insightsSubTab = 'security'; void toggleWorkspace(true); } },
-      { id: 'tab-worktrees', group: '工作区面板', label: '打开 多仓库 Git Worktree 平行宇宙指挥台', hint: 'Worktrees', run: () => { activeTab = 'insights'; insightsSubTab = 'worktrees'; void toggleWorkspace(true); } },
-      { id: 'tab-requests', group: '工作区面板', label: '打开 请求记录', hint: 'Requests', run: () => { activeTab = 'requests'; void toggleWorkspace(true); } },
-      { id: 'tab-sessions', group: '工作区面板', label: '打开 会话、X 光时间线与蜂群星图', hint: 'Sessions', run: () => { activeTab = 'sessions'; void toggleWorkspace(true); } },
-      { id: 'tab-quota', group: '工作区面板', label: '打开 额度曲线与续航预测', hint: 'Quota', run: () => { activeTab = 'quota'; void toggleWorkspace(true); } },
-      { id: 'tab-prompts', group: '工作区面板', label: '打开 提示词弹药库', hint: 'Vault', run: () => { activeTab = 'prompts'; void toggleWorkspace(true); } },
-      { id: 'tab-diag', group: '工作区面板', label: '打开 性能探针与实时诊断', hint: 'Profiler', run: () => { activeTab = 'diagnostics'; void toggleWorkspace(true); } },
-      { id: 'tab-settings', group: '工作区面板', label: '打开 设置', hint: 'Settings', run: () => { activeTab = 'settings'; void toggleWorkspace(true); } },
-      { id: 'act-zen', group: '快捷控制', label: s.zenMode ? '退出 禅意专注模式' : '开启 禅意专注模式 (隐藏侧栏)', hint: '⌘⇧Z', run: async () => { await rpc('updateSettings', { zenMode: !s.zenMode }); state = await rpc('getState', { threadId: lastActiveThreadId }); renderAllAnchors(); } },
-      { id: 'act-drawer', group: '快捷控制', label: rightDrawerOpen ? '收起 右侧任务概览抽屉' : '打开 右侧任务概览抽屉', hint: 'Drawer', run: () => { if (workspaceOpen) void toggleWorkspace(false); rightDrawerOpen = !rightDrawerOpen; renderRightDrawer(); } },
-      { id: 'act-sound', group: '快捷控制', label: '试听 任务完成提示音', hint: s.soundPreset || 'chime', run: () => playChime(s.soundPreset) },
-      { id: 'act-standup', group: '快捷控制', label: '一键生成并复制 今日工作日报 (Markdown)', hint: 'Worklog', run: async () => { worklogRange = 'today'; worklogFormat = 'markdown'; const wl = await rpc('getWorklog', { range: 'today', format: 'markdown' }); if (wl?.text) await navigator.clipboard.writeText(wl.text).catch(() => {}); activeTab = 'insights'; insightsSubTab = 'worklog'; cachedWorklog = wl; void toggleWorkspace(true); } },
+      { id: 'tab-overview', group: tr('cmdkGrpPanel'), label: tr('cmdkOpenOverview'), hint: 'Overview', run: () => { activeTab = 'overview'; void toggleWorkspace(true); } },
+      { id: 'tab-insights', group: tr('cmdkGrpPanel'), label: tr('cmdkOpenInsights'), hint: 'Insights', run: () => { activeTab = 'insights'; void toggleWorkspace(true); } },
+      { id: 'tab-whatif', group: tr('cmdkGrpPanel'), label: tr('cmdkOpenWhatIf'), hint: 'What-If', run: () => { activeTab = 'insights'; insightsSubTab = 'what-if'; void toggleWorkspace(true); } },
+      { id: 'tab-security', group: tr('cmdkGrpPanel'), label: tr('cmdkOpenSecurity'), hint: 'Security', run: () => { activeTab = 'insights'; insightsSubTab = 'security'; void toggleWorkspace(true); } },
+      { id: 'tab-worktrees', group: tr('cmdkGrpPanel'), label: tr('cmdkOpenWorktrees'), hint: 'Worktrees', run: () => { activeTab = 'insights'; insightsSubTab = 'worktrees'; void toggleWorkspace(true); } },
+      { id: 'tab-requests', group: tr('cmdkGrpPanel'), label: tr('cmdkOpenRequests'), hint: 'Requests', run: () => { activeTab = 'requests'; void toggleWorkspace(true); } },
+      { id: 'tab-sessions', group: tr('cmdkGrpPanel'), label: tr('cmdkOpenSessions'), hint: 'Sessions', run: () => { activeTab = 'sessions'; void toggleWorkspace(true); } },
+      { id: 'tab-quota', group: tr('cmdkGrpPanel'), label: tr('cmdkOpenQuota'), hint: 'Quota', run: () => { activeTab = 'quota'; void toggleWorkspace(true); } },
+      { id: 'tab-prompts', group: tr('cmdkGrpPanel'), label: tr('cmdkOpenPrompts'), hint: 'Vault', run: () => { activeTab = 'prompts'; void toggleWorkspace(true); } },
+      { id: 'tab-diag', group: tr('cmdkGrpPanel'), label: tr('cmdkOpenDiag'), hint: 'Profiler', run: () => { activeTab = 'diagnostics'; void toggleWorkspace(true); } },
+      { id: 'tab-settings', group: tr('cmdkGrpPanel'), label: tr('cmdkOpenSettings'), hint: 'Settings', run: () => { activeTab = 'settings'; void toggleWorkspace(true); } },
+      { id: 'act-zen', group: tr('cmdkGrpQuick'), label: s.zenMode ? tr('cmdkZenOff') : tr('cmdkZenOn'), hint: '⌘⇧Z', run: async () => { await rpc('updateSettings', { zenMode: !s.zenMode }); state = await rpc('getState', { threadId: lastActiveThreadId }); renderAllAnchors(); } },
+      { id: 'act-drawer', group: tr('cmdkGrpQuick'), label: rightDrawerOpen ? tr('cmdkDrawerClose') : tr('cmdkDrawerOpen'), hint: 'Drawer', run: () => { if (workspaceOpen) void toggleWorkspace(false); rightDrawerOpen = !rightDrawerOpen; renderRightDrawer(); } },
+      { id: 'act-sound', group: tr('cmdkGrpQuick'), label: tr('cmdkSound'), hint: s.soundPreset || 'chime', run: () => playChime(s.soundPreset) },
+      { id: 'act-standup', group: tr('cmdkGrpQuick'), label: tr('cmdkStandup'), hint: 'Worklog', run: async () => { worklogRange = 'today'; worklogFormat = 'markdown'; const wl = await rpc('getWorklog', { range: 'today', format: 'markdown' }); if (wl?.text) await navigator.clipboard.writeText(wl.text).catch(() => {}); activeTab = 'insights'; insightsSubTab = 'worklog'; cachedWorklog = wl; void toggleWorkspace(true); } },
       ...(state?.prompts || []).slice(0, 12).map(p => ({
         id: `pr-${p.id}`,
-        group: '提示词弹药库 · 插入',
+        group: tr('cmdkGrpPrompt'),
         label: p.title,
         hint: p.category || 'prompt',
         run: () => insertTextIntoEditor(p.content)
@@ -1791,11 +1814,11 @@
       <div class="card">
         <div class="top">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="${muted}" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
-          <input class="inp" id="pt-cmdk-inp" placeholder="输入命令、工作区标签、提示词模板…"/>
+          <input class="inp" id="pt-cmdk-inp" placeholder="${esc(tr('cmdkInputPh'))}"/>
           <span class="hint">ESC</span>
         </div>
         <div class="list" id="pt-cmdk-list"></div>
-        <div class="foot"><span>↑/↓ 选择 · Enter 执行</span><span>Codex Powertools ⌘⇧K</span></div>
+        <div class="foot"><span>${esc(tr('cmdkFooter'))}</span><span>Codex Powertools ⌘⇧K</span></div>
       </div>
     `;
 
@@ -1810,7 +1833,7 @@
         const grpHead = it.group !== lastGrp ? `<div class="grp">${esc(it.group)}</div>` : '';
         lastGrp = it.group;
         return `${grpHead}<button type="button" class="item ${idx === selIdx ? 'sel' : ''}" data-cmd-idx="${idx}"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(it.label)}</span><span class="hint">${esc(it.hint)}</span></button>`;
-      }).join('') || `<div style="padding:20px;text-align:center;color:${muted};font-size:12.5px;">未找到匹配命令</div>`;
+      }).join('') || `<div style="padding:20px;text-align:center;color:${muted};font-size:12.5px;">${esc(tr('cmdkEmpty'))}</div>`;
       for (const b of listEl.querySelectorAll('[data-cmd-idx]')) {
         b.addEventListener('click', () => {
           const picked = filtered[Number(b.getAttribute('data-cmd-idx'))];
@@ -1848,11 +1871,11 @@
     const on = Boolean(s.enabled !== false && s.zenMode);
     if (on) {
       document.documentElement.setAttribute('data-pt-zen', 'true');
-      if (!document.getElementById(ZEN_EXIT_ID)) {
-        const pill = document.createElement('button');
+      let pill = document.getElementById(ZEN_EXIT_ID);
+      if (!pill) {
+        pill = document.createElement('button');
         pill.id = ZEN_EXIT_ID;
         pill.type = 'button';
-        pill.textContent = '退出专注 (⌘⇧Z)';
         pill.addEventListener('click', async () => {
           await rpc('updateSettings', { zenMode: false }).catch(() => {});
           state = await rpc('getState', { threadId: lastActiveThreadId }).catch(() => state);
@@ -1860,6 +1883,8 @@
         });
         document.documentElement.appendChild(pill);
       }
+      const nextZenText = tr('zenExitLabel');
+      if (pill.textContent !== nextZenText) pill.textContent = nextZenText;
     } else {
       document.documentElement.removeAttribute('data-pt-zen');
       document.getElementById(ZEN_EXIT_ID)?.remove();
@@ -1923,7 +1948,7 @@
     const banner = document.createElement('div');
     banner.id = REVERT_ID;
     banner.style.cssText = 'position:fixed;bottom:108px;left:50%;transform:translateX(-50%);z-index:2147483000;background:#171a22;color:#eef2f8;padding:6px 12px;border-radius:999px;border:1px solid rgba(99,91,255,0.45);font:12px sans-serif;display:flex;gap:8px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,0.3);';
-    banner.innerHTML = '<span>✨ 已优化提示词</span><button style="border:0;background:#635bff;color:#fff;border-radius:999px;padding:2px 8px;cursor:pointer;font-size:11.5px;">还原原文</button>';
+    banner.innerHTML = `<span>${esc(tr('revertBannerText'))}</span><button style="border:0;background:#635bff;color:#fff;border-radius:999px;padding:2px 8px;cursor:pointer;font-size:11.5px;">${esc(tr('revertBannerBtn'))}</button>`;
     banner.querySelector('button').onclick = () => {
       if (!editor?.isConnected) { banner.remove(); return; }
       editor.focus();
@@ -1990,7 +2015,7 @@
           void toggleWorkspace(true);
         } else {
           syncWorkspaceBounds(ws);
-          if (lastWorkspaceTheme && lastWorkspaceTheme !== currentThemeMode()) {
+          if ((lastWorkspaceTheme && lastWorkspaceTheme !== currentThemeMode()) || (lastWorkspaceLang && lastWorkspaceLang !== activeLang())) {
             void renderWorkspaceOverlay();
           }
         }

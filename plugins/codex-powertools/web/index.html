@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -15,17 +15,17 @@
         <div class="brand-logo" aria-hidden="true">⚡</div>
         <div>
           <div class="brand-title">Codex Powertools</div>
-          <div class="brand-sub" id="brand-version">v0.1.0</div>
+          <div class="brand-sub" id="brand-version">v0.4.1</div>
         </div>
       </div>
 
       <nav class="nav-list" id="nav-list">
-        <button class="nav-btn active" data-tab="overview" data-i18n="navOverview">用量概览</button>
-        <button class="nav-btn" data-tab="requests" data-i18n="navRequests">请求明细</button>
-        <button class="nav-btn" data-tab="sessions" data-i18n="navSessions">会话与检索</button>
-        <button class="nav-btn" data-tab="live"><span data-i18n="navLive">实时监控</span> <span class="nav-badge" id="live-badge" hidden>0</span></button>
-        <button class="nav-btn" data-tab="quota" data-i18n="navQuota">额度与曲线</button>
-        <button class="nav-btn" data-tab="settings" data-i18n="navSettings">设置与外观</button>
+        <button class="nav-btn active" data-tab="overview" data-i18n="navOverview">Overview</button>
+        <button class="nav-btn" data-tab="requests" data-i18n="navRequests">Requests</button>
+        <button class="nav-btn" data-tab="sessions" data-i18n="navSessions">Sessions</button>
+        <button class="nav-btn" data-tab="live"><span data-i18n="navLive">Live Monitor</span> <span class="nav-badge" id="live-badge" hidden>0</span></button>
+        <button class="nav-btn" data-tab="quota" data-i18n="navQuota">Quota</button>
+        <button class="nav-btn" data-tab="settings" data-i18n="navSettings">Settings</button>
       </nav>
 
       <div class="sidebar-footer">
@@ -40,18 +40,18 @@
     <main class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <h1 id="page-title" data-i18n="navOverview">用量概览</h1>
+          <h1 id="page-title" data-i18n="navOverview">Overview</h1>
           <span class="pill-tag" id="window-tag">weeklyQuota</span>
         </div>
         <div class="topbar-controls">
           <select id="range-select" class="select">
-            <option value="weeklyQuota" data-i18n="rangeWeeklyQuota">本轮周限额</option>
-            <option value="today" data-i18n="rangeToday">今天</option>
-            <option value="24h" data-i18n="range24h">近 24 小时</option>
-            <option value="yesterday" data-i18n="rangeYesterday">昨天</option>
-            <option value="7d" data-i18n="range7d">近 7 天</option>
-            <option value="30d" data-i18n="range30d">近 30 天</option>
-            <option value="all" data-i18n="rangeAll">全部</option>
+            <option value="weeklyQuota" data-i18n="rangeWeeklyQuota">Weekly Quota Cycle</option>
+            <option value="today" data-i18n="rangeToday">Today</option>
+            <option value="24h" data-i18n="range24h">Last 24h</option>
+            <option value="yesterday" data-i18n="rangeYesterday">Yesterday</option>
+            <option value="7d" data-i18n="range7d">Last 7d</option>
+            <option value="30d" data-i18n="range30d">Last 30d</option>
+            <option value="all" data-i18n="rangeAll">All Time</option>
           </select>
           <select id="currency-select" class="select">
             <option value="USD">USD ($)</option>
@@ -71,8 +71,8 @@
             <option value="VND">VND (₫)</option>
             <option value="RUB">RUB (₽)</option>
           </select>
-          <button class="btn" id="refresh-btn" data-i18n="btnRefresh">刷新</button>
-          <a class="btn btn-ghost" href="/hud" target="_blank" data-i18n="btnHud">HUD 小窗</a>
+          <button class="btn" id="refresh-btn" data-i18n="btnRefresh">Refresh</button>
+          <a class="btn btn-ghost" href="/hud" target="_blank" data-i18n="btnHud">HUD Window</a>
         </div>
       </header>
 
@@ -89,15 +89,15 @@
         <div class="grid-2">
           <div class="card">
             <div class="card-head">
-              <h3 data-i18n="quotaPaceTitle">5 小时与周限额 · 7 天匀速节奏</h3>
-              <button class="btn btn-sm" id="force-quota-btn" data-i18n="btnLiveQuota">实时校验</button>
+              <h3 data-i18n="quotaPaceTitle">5h &amp; Weekly Quota · 7-Day Steady Pace</h3>
+              <button class="btn btn-sm" id="force-quota-btn" data-i18n="btnLiveQuota">Live Check</button>
             </div>
             <div id="quota-summary-box"></div>
           </div>
 
           <div class="card">
             <div class="card-head">
-              <h3 data-i18n="speedChartTitle">近期速率 (TPS) 与缓存命中率</h3>
+              <h3 data-i18n="speedChartTitle">Recent Speed (TPS) &amp; Cache Hit %</h3>
             </div>
             <div id="speed-chart-box" class="chart-box"></div>
           </div>
@@ -105,7 +105,7 @@
 
         <div class="card">
           <div class="card-head">
-            <h3 data-i18n="heatmapTitle">90 天活跃热力图</h3>
+            <h3 data-i18n="heatmapTitle">90-Day Activity Heatmap</h3>
             <span class="muted" id="heatmap-summary"></span>
           </div>
           <div id="heatmap-box" class="heatmap-box"></div>
@@ -113,11 +113,11 @@
 
         <div class="grid-2">
           <div class="card">
-            <div class="card-head"><h3 data-i18n="modelBreakdownTitle">模型消耗分布</h3></div>
+            <div class="card-head"><h3 data-i18n="modelBreakdownTitle">Model Usage Breakdown</h3></div>
             <div class="table-wrap" id="model-table-box"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h3 data-i18n="projectBreakdownTitle">项目与来源分布</h3></div>
+            <div class="card-head"><h3 data-i18n="projectBreakdownTitle">Projects &amp; Sources Breakdown</h3></div>
             <div class="table-wrap" id="project-table-box"></div>
           </div>
         </div>
@@ -127,10 +127,10 @@
       <section class="tab-panel" id="tab-requests">
         <div class="filter-bar">
           <select id="req-anomaly-filter" class="select">
-            <option value="all" data-i18n="anomalyAll">全部请求</option>
-            <option value="cacheDrop" data-i18n="anomalyCacheDrop">短间隔掉缓存</option>
-            <option value="compacted" data-i18n="anomalyCompacted">触发上下文压缩</option>
-            <option value="modelChanged" data-i18n="anomalyModelChanged">模型切换</option>
+            <option value="all" data-i18n="anomalyAll">All Requests</option>
+            <option value="cacheDrop" data-i18n="anomalyCacheDrop">Cache Drop</option>
+            <option value="compacted" data-i18n="anomalyCompacted">Compacted</option>
+            <option value="modelChanged" data-i18n="anomalyModelChanged">Model Changed</option>
           </select>
           <span class="muted" id="req-count-hint"></span>
         </div>
@@ -142,25 +142,25 @@
       <!-- Sessions & Search Tab -->
       <section class="tab-panel" id="tab-sessions">
         <div class="search-bar">
-          <input type="search" id="search-input" class="input" placeholder="全文检索对话正文、思维摘要、工具调用与命令输出…" />
-          <button class="btn btn-primary" id="search-btn" data-i18n="btnSearch">全文检索</button>
-          <button class="btn" id="clear-search-btn" data-i18n="btnClear">重置</button>
+          <input type="search" id="search-input" class="input" data-i18n-placeholder="sessSearchPlaceholder" placeholder="Search messages, reasoning, tool calls &amp; output…" />
+          <button class="btn btn-primary" id="search-btn" data-i18n="btnSearch">Search</button>
+          <button class="btn" id="clear-search-btn" data-i18n="btnClear">Reset</button>
         </div>
 
         <div class="grid-sessions">
           <div class="card">
-            <div class="card-head"><h3 id="sessions-list-title" data-i18n="recentSessions">最近会话</h3></div>
+            <div class="card-head"><h3 id="sessions-list-title" data-i18n="recentSessions">Recent Sessions</h3></div>
             <div id="sessions-list-box" class="session-list"></div>
           </div>
           <div class="card">
             <div class="card-head">
-              <h3 id="session-detail-title" data-i18n="sessionDetail">会话详情</h3>
+              <h3 id="session-detail-title" data-i18n="sessionDetail">Session Detail</h3>
               <div class="btn-row" id="session-actions" hidden>
-                <button class="btn btn-sm" id="copy-fork-btn">复制 Fork 命令</button>
-                <button class="btn btn-sm btn-primary" id="export-md-btn">导出 Markdown</button>
+                <button class="btn btn-sm" id="copy-fork-btn" data-i18n="sessCopyFork">Copy Fork</button>
+                <button class="btn btn-sm btn-primary" id="export-md-btn" data-i18n="sessExportMd">Export MD</button>
               </div>
             </div>
-            <div id="session-detail-box" class="muted">选择一个会话查看轮次、上下文、Subagent 树与导出。</div>
+            <div id="session-detail-box" class="muted" data-i18n="webSelectSessionHint">Select a session to inspect turns, context, subagents, and export.</div>
           </div>
         </div>
       </section>
@@ -169,8 +169,8 @@
       <section class="tab-panel" id="tab-live">
         <div class="card">
           <div class="card-head">
-            <h3 data-i18n="liveHooksTitle">实时 Hooks 会话状态</h3>
-            <button class="btn btn-sm" id="clear-unread-btn" data-i18n="btnClearUnread">清除未读计数</button>
+            <h3 data-i18n="webLiveHooksTitle">Live Hooks Activity</h3>
+            <button class="btn btn-sm" id="clear-unread-btn" data-i18n="btnClearUnread">Clear Unread</button>
           </div>
           <div id="live-box"></div>
         </div>
@@ -180,8 +180,8 @@
       <section class="tab-panel" id="tab-quota">
         <div class="card">
           <div class="card-head">
-            <h3 data-i18n="quotaHistoryTitle">本地额度消耗曲线</h3>
-            <button class="btn btn-sm" id="quota-tab-refresh-btn" data-i18n="btnLiveQuota">实时校验</button>
+            <h3 data-i18n="webQuotaHistoryTitle">Local Quota History Curve</h3>
+            <button class="btn btn-sm" id="quota-tab-refresh-btn" data-i18n="btnLiveQuota">Live Check</button>
           </div>
           <div id="quota-history-chart" class="chart-box"></div>
         </div>
@@ -191,16 +191,16 @@
       <section class="tab-panel" id="tab-settings">
         <div class="grid-2">
           <div class="card">
-            <div class="card-head"><h3 data-i18n="generalSettings">常规与显示</h3></div>
+            <div class="card-head"><h3 data-i18n="generalSettings">General &amp; Formatting</h3></div>
             <div class="form-stack" id="settings-general-form"></div>
           </div>
           <div class="card">
-            <div class="card-head"><h3 data-i18n="themeSettings">主题预设与自定义 CSS</h3></div>
+            <div class="card-head"><h3 data-i18n="themeSettings">Themes &amp; Custom CSS</h3></div>
             <div class="form-stack" id="settings-css-form"></div>
           </div>
         </div>
         <div class="card">
-          <div class="card-head"><h3 data-i18n="integrationStatus">桌面端挂载 & 外部子智能体状态</h3></div>
+          <div class="card-head"><h3 data-i18n="integrationStatus">Desktop Overlay &amp; External Workers</h3></div>
           <div id="settings-integration-box"></div>
         </div>
       </section>

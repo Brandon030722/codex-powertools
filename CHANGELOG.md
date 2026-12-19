@@ -2,6 +2,16 @@
 
 All notable changes to **Codex Powertools** are documented in this file.
 
+## [0.4.1] - 2026-12-20
+
+### Added
+- **Full 8-Language In-App Internationalization (`auto` + 8 UI locales)**:
+  - Added single-source-of-truth module `lib/i18n-data.mjs` covering `English`, `简体中文`, `繁體中文`, `Français`, `日本語`, `Deutsch`, `Português`, and `Español` (617 keys with 100% key and `{placeholder}` parity, ≥ 91.9% localized strings per non-English locale).
+  - Enabled system-language auto-detection (`auto`) by default and live language switching across the Desktop CDP Workspace, Composer popovers, Right Drawer, Command Palette (`⌘⇧K`), Zen Mode pill, Revert banner, Web Dashboard, Compact HUD, Settings, and Beta Translator.
+  - Added `docs/i18n/README.zh-TW.md` and updated the 8-language switcher bar across `README.md` and all `docs/i18n/README.*.md`.
+  - Regenerated all 4 privacy-sanitized showcase screenshots in English (`v0.4.1`).
+  - Added `tests/i18n.test.mjs` verifying key parity, placeholder parity, locale coverage, `resolveLanguage`, `settings.mjs`, `translator.mjs`, CDP bootstrap VM execution, and `/lib/i18n-data.mjs` static serving.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

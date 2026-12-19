@@ -11,6 +11,7 @@
 <p align="center">
   <a href="../../README.md">English</a> ·
   <a href="README.zh-CN.md">简体中文</a> ·
+  <a href="README.zh-TW.md">繁體中文</a> ·
   <strong>Français</strong> ·
   <a href="README.ja.md">日本語</a> ·
   <a href="README.de.md">Deutsch</a> ·
@@ -19,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.4.0-6D5EF8" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.4.1-6D5EF8" />
   <img alt="Licence" src="https://img.shields.io/badge/license-MIT-14B8A6" />
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22-3B82F6" />
   <img alt="Confidentialité" src="https://img.shields.io/badge/privacy-local--first-22C55E" />

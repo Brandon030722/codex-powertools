@@ -8,6 +8,7 @@ import { listThreads } from './codex-db.mjs';
 import { detectClientVersions } from './compat-guard.mjs';
 import { inspectGitWorkspace, listGitBranches, switchGitBranch } from './git-context.mjs';
 import { inspectHooksStatus } from './hooks-manager.mjs';
+import { buildDesktopI18nBootstrap } from './i18n-data.mjs';
 import {
   buildCacheDoctor,
   buildQuotaForecast,
@@ -228,9 +229,10 @@ export function createCdpHost({
 
   function readDesktopBundle() {
     try {
+      const i18nCode = buildDesktopI18nBootstrap();
       const panelsCode = existsSync(desktopPanelsPath) ? readFileSync(desktopPanelsPath, 'utf8') : '';
       const uiCode = readFileSync(desktopUiPath, 'utf8');
-      const code = `${panelsCode}\n${uiCode}`;
+      const code = `${i18nCode}\n${panelsCode}\n${uiCode}`;
       const hash = createHash('sha256').update(code).digest('hex').slice(0, 12);
       return { code, hash };
     } catch {

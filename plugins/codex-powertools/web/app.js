@@ -1,79 +1,4 @@
-const I18N = {
-  'zh-CN': {
-    navOverview: '用量概览',
-    navRequests: '请求明细',
-    navSessions: '会话与检索',
-    navLive: '实时监控',
-    navQuota: '额度与曲线',
-    navSettings: '设置与外观',
-    rangeWeeklyQuota: '本轮周限额',
-    rangeToday: '今天',
-    range24h: '近 24 小时',
-    rangeYesterday: '昨天',
-    range7d: '近 7 天',
-    range30d: '近 30 天',
-    rangeAll: '全部',
-    btnRefresh: '刷新',
-    btnHud: 'HUD 小窗',
-    btnLiveQuota: '实时校验',
-    btnSearch: '全文检索',
-    btnClear: '重置',
-    btnClearUnread: '清除未读计数',
-    quotaPaceTitle: '5 小时与周限额 · 7 天匀速节奏',
-    speedChartTitle: '近期速率 (TPS) 与缓存命中率',
-    heatmapTitle: '90 天活跃热力图',
-    modelBreakdownTitle: '模型消耗分布',
-    projectBreakdownTitle: '项目与来源分布',
-    anomalyAll: '全部请求',
-    anomalyCacheDrop: '短间隔掉缓存',
-    anomalyCompacted: '触发上下文压缩',
-    anomalyModelChanged: '模型切换',
-    recentSessions: '最近会话',
-    sessionDetail: '会话详情',
-    liveHooksTitle: '实时 Hooks 会话状态',
-    quotaHistoryTitle: '本地额度消耗曲线',
-    generalSettings: '常规与显示',
-    themeSettings: '主题预设与自定义 CSS',
-    integrationStatus: '桌面端挂载 & 外部子智能体状态'
-  },
-  en: {
-    navOverview: 'Overview',
-    navRequests: 'Requests',
-    navSessions: 'Sessions & Search',
-    navLive: 'Live Monitor',
-    navQuota: 'Quota History',
-    navSettings: 'Settings',
-    rangeWeeklyQuota: 'Weekly Quota Cycle',
-    rangeToday: 'Today',
-    range24h: 'Last 24h',
-    rangeYesterday: 'Yesterday',
-    range7d: 'Last 7d',
-    range30d: 'Last 30d',
-    rangeAll: 'All Time',
-    btnRefresh: 'Refresh',
-    btnHud: 'HUD Window',
-    btnLiveQuota: 'Live Check',
-    btnSearch: 'Search',
-    btnClear: 'Reset',
-    btnClearUnread: 'Clear Unread',
-    quotaPaceTitle: '5h & Weekly Quota · 7-Day Steady Pace',
-    speedChartTitle: 'Recent Speed (TPS) & Cache Hit %',
-    heatmapTitle: '90-Day Activity Heatmap',
-    modelBreakdownTitle: 'Models',
-    projectBreakdownTitle: 'Projects & Sources',
-    anomalyAll: 'All Requests',
-    anomalyCacheDrop: 'Cache Drop',
-    anomalyCompacted: 'Compacted',
-    anomalyModelChanged: 'Model Changed',
-    recentSessions: 'Recent Sessions',
-    sessionDetail: 'Session Detail',
-    liveHooksTitle: 'Live Hooks Activity',
-    quotaHistoryTitle: 'Local Quota History Curve',
-    generalSettings: 'General & Formatting',
-    themeSettings: 'Themes & Custom CSS',
-    integrationStatus: 'Desktop Overlay & External Workers'
-  }
-};
+import { LANGUAGE_META, UI_LANGUAGES, resolveLanguage, t } from '/lib/i18n-data.mjs';
 
 const CURRENCY_META = {
   USD: { symbol: '$', decimals: 2 },
@@ -106,6 +31,15 @@ let state = {
 
 const $ = id => document.getElementById(id);
 
+function currentLang() {
+  const setting = state.status?.settings?.language || state.overview?.settings?.language || 'auto';
+  return resolveLanguage(setting, typeof navigator !== 'undefined' ? (navigator.language || '') : '');
+}
+
+function tr(key, vars = {}) {
+  return t(currentLang(), key, vars);
+}
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replaceAll('&', '&amp;')
@@ -117,8 +51,11 @@ function escapeHtml(str) {
 function fmtTokens(n, unit = 'compact') {
   const num = Number(n) || 0;
   if (unit === 'zh') {
-    if (num >= 1e8) return `${(num / 1e8).toFixed(2)} 亿`;
-    if (num >= 1e4) return `${(num / 1e4).toFixed(1)} 万`;
+    const lang = currentLang();
+    const wan = lang === 'zh-TW' ? '萬' : '万';
+    const yi = lang === 'zh-TW' ? '億' : '亿';
+    if (num >= 1e8) return `${(num / 1e8).toFixed(2)} ${yi}`;
+    if (num >= 1e4) return `${(num / 1e4).toFixed(1)} ${wan}`;
     return String(num);
   }
   if (num >= 1e9) return `${(num / 1e9).toFixed(2)}B`;
@@ -148,20 +85,23 @@ function fmtCountdown(unixSec) {
 }
 
 function applyThemeAndI18n(settings, themes = []) {
-  const lang = settings?.language === 'en' ? 'en' : 'zh-CN';
-  const dict = I18N[lang];
+  const lang = resolveLanguage(settings?.language || 'auto', typeof navigator !== 'undefined' ? (navigator.language || '') : '');
   document.documentElement.lang = lang;
   document.documentElement.dataset.theme = settings?.theme || 'auto';
   for (const el of document.querySelectorAll('[data-i18n]')) {
     const k = el.getAttribute('data-i18n');
-    if (dict[k]) el.textContent = dict[k];
+    if (k) el.textContent = t(lang, k);
+  }
+  for (const el of document.querySelectorAll('[data-i18n-placeholder]')) {
+    const k = el.getAttribute('data-i18n-placeholder');
+    if (k) el.setAttribute('placeholder', t(lang, k));
   }
   const activeNav = document.querySelector('.nav-btn.active');
   if (activeNav) {
-    const k = activeNav.getAttribute('data-i18n');
-    if (dict[k]) $('page-title').textContent = dict[k];
+    const k = activeNav.getAttribute('data-i18n') || activeNav.querySelector('[data-i18n]')?.getAttribute('data-i18n');
+    if (k) $('page-title').textContent = t(lang, k);
   }
-  const preset = themes.find(t => t.id === settings?.activeThemeId)?.css || '';
+  const preset = themes.find(tItem => tItem.id === settings?.activeThemeId)?.css || '';
   const userCss = settings?.customCssEnabled ? (settings?.customCss || '') : '';
   $('pt-custom-css').textContent = `${preset}\n${userCss}`;
 }
@@ -176,78 +116,75 @@ function renderOverview() {
 
   $('window-tag').textContent = ov.window?.range || 'weeklyQuota';
 
-  // Populate filters cleanly
   const syncSelect = (el, list, allLabel) => {
     const prev = el.value || 'all';
-    el.innerHTML = `<option value="all">${allLabel}</option>` +
+    el.innerHTML = `<option value="all">${escapeHtml(allLabel)}</option>` +
       list.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
     if ([...el.options].some(o => o.value === prev)) el.value = prev;
   };
-  syncSelect($('filter-source'), ov.filters.sources, '所有来源');
-  syncSelect($('filter-model'), ov.filters.models, '所有模型');
-  syncSelect($('filter-project'), ov.filters.projects, '所有项目');
+  syncSelect($('filter-source'), ov.filters.sources, tr('filterAllSources'));
+  syncSelect($('filter-model'), ov.filters.models, tr('filterAllModels'));
+  syncSelect($('filter-project'), ov.filters.projects, tr('filterAllProjects'));
 
   $('kpi-grid').innerHTML = `
     <div class="kpi-card">
-      <div class="kpi-label">总 Token 消耗</div>
+      <div class="kpi-label">${escapeHtml(tr('webKpiTotalTokens'))}</div>
       <div class="kpi-val">${fmtTokens(s.totalTokens, unit)}</div>
-      <div class="kpi-sub">新输入 ${fmtTokens(s.newInputTokens, unit)} · 输出 ${fmtTokens(s.outputTokens, unit)}</div>
+      <div class="kpi-sub">${escapeHtml(tr('webKpiTokenSub', { newTok: fmtTokens(s.newInputTokens, unit), outTok: fmtTokens(s.outputTokens, unit) }))}</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">缓存命中率</div>
+      <div class="kpi-label">${escapeHtml(tr('webKpiCacheHit'))}</div>
       <div class="kpi-val">${s.cacheHitPercent != null ? `${s.cacheHitPercent}%` : '--'}</div>
-      <div class="kpi-sub">命中 ${fmtTokens(s.cacheReadTokens, unit)} · 节省 ${fmtMoney(s.cacheSavingsUsd, settings, fx)}</div>
+      <div class="kpi-sub">${escapeHtml(tr('webKpiCacheSub', { cached: fmtTokens(s.cacheReadTokens, unit), saved: fmtMoney(s.cacheSavingsUsd, settings, fx) }))}</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">参考费用</div>
+      <div class="kpi-label">${escapeHtml(tr('webKpiEstCost'))}</div>
       <div class="kpi-val">${fmtMoney(s.costUsd, settings, fx)}</div>
-      <div class="kpi-sub">${s.requestCount} 次请求 · ${s.sessionCount} 个会话</div>
+      <div class="kpi-sub">${escapeHtml(tr('webKpiCostSub', { reqs: s.requestCount, sessions: s.sessionCount }))}</div>
     </div>
     <div class="kpi-card">
-      <div class="kpi-label">平均速率 / 首字</div>
+      <div class="kpi-label">${escapeHtml(tr('webKpiAvgSpeed'))}</div>
       <div class="kpi-val">${s.avgTps != null ? `${s.avgTps} tok/s` : '--'}</div>
       <div class="kpi-sub">TTFT ${s.avgTtftMs != null ? `${s.avgTtftMs} ms` : '--'}</div>
     </div>
   `;
 
-  // Quota box
   const q = ov.quota;
   if (!q) {
-    $('quota-summary-box').innerHTML = '<div class="muted">暂无额度样本，可点击右上角「实时校验」。</div>';
+    $('quota-summary-box').innerHTML = `<div class="muted">${escapeHtml(tr('webNoQuotaSample'))}</div>`;
   } else {
     const pace = q.sevenDayPace;
     const renderWin = (label, win, elapsedPct) => {
-      if (!win) return `<div class="muted">${label}: 无数据</div>`;
+      if (!win) return `<div class="muted">${escapeHtml(label)}: ${escapeHtml(tr('webNoData'))}</div>`;
       return `
         <div class="quota-item">
           <div class="quota-item-head">
-            <span><strong>${label}</strong> · 剩余 ${win.remainingPercent}% (已用 ${win.usedPercent}%)</span>
-            <span class="muted">重置: ${fmtCountdown(win.resetsAt)}</span>
+            <span><strong>${escapeHtml(label)}</strong> · ${escapeHtml(tr('webQuotaWinSummary', { rem: win.remainingPercent, used: win.usedPercent }))}</span>
+            <span class="muted">${escapeHtml(tr('webResetLabel', { in: fmtCountdown(win.resetsAt) }))}</span>
           </div>
           <div class="bar-track">
             <div class="bar-fill" style="width:${win.usedPercent}%"></div>
-            ${elapsedPct != null ? `<div class="bar-pace-marker" style="left:${elapsedPct}%" title="时间匀速刻度 ${elapsedPct}%"></div>` : ''}
+            ${elapsedPct != null ? `<div class="bar-pace-marker" style="left:${elapsedPct}%" title="${escapeHtml(tr('ovPaceMarkerTitle', { pct: elapsedPct }))}"></div>` : ''}
           </div>
         </div>
       `;
     };
     const paceHtml = pace
-      ? `<div class="muted" style="font-size:12px;">7 天时间进度 <strong>${pace.elapsedPercent}%</strong>，当前消耗 <strong>${pace.usedPercent}%</strong>（差值 ${pace.paceDelta >= 0 ? '+' : ''}${pace.paceDelta}% · ${pace.paceStatus}）</div>`
+      ? `<div class="muted" style="font-size:12px;">${escapeHtml(tr('ovPaceSummary', { elapsed: pace.elapsedPercent, used: pace.usedPercent, delta: `${pace.paceDelta >= 0 ? '+' : ''}${pace.paceDelta}`, status: pace.paceStatus }))}</div>`
       : '';
     $('quota-summary-box').innerHTML = `
       <div class="quota-row">
-        ${renderWin('5 小时窗口', q.fiveHour, q.fiveHourElapsedPercent)}
-        ${renderWin('7 天周限额', q.weekly, pace?.elapsedPercent ?? null)}
+        ${renderWin(tr('ovFiveHourWindow'), q.fiveHour, q.fiveHourElapsedPercent)}
+        ${renderWin(tr('ovWeeklyWindow'), q.weekly, pace?.elapsedPercent ?? null)}
         ${paceHtml}
-        <div class="muted" style="font-size:12px;">Plan: <strong>${escapeHtml(q.planType || 'unknown')}</strong> · Reset Credits: <strong>${q.resetCreditsAvailable ?? 0}</strong> · 来源: ${escapeHtml(q.source || '')}</div>
+        <div class="muted" style="font-size:12px;">Plan: <strong>${escapeHtml(q.planType || 'unknown')}</strong> · Reset Credits: <strong>${q.resetCreditsAvailable ?? 0}</strong> · ${escapeHtml(tr('colSource'))}: ${escapeHtml(q.source || '')}</div>
       </div>
     `;
   }
 
-  // Speed SVG sparkline
   const pts = ov.speedSeries || [];
   if (!pts.length) {
-    $('speed-chart-box').innerHTML = '<div class="muted">暂无速度曲线数据</div>';
+    $('speed-chart-box').innerHTML = `<div class="muted">${escapeHtml(tr('webNoSpeedData'))}</div>`;
   } else {
     const W = 460, H = 150, P = 18;
     const maxTps = Math.max(20, ...pts.map(p => p.tps || 0));
@@ -270,7 +207,6 @@ function renderOverview() {
     `;
   }
 
-  // Heatmap
   const maxDayTokens = Math.max(1, ...ov.heatmap.map(d => d.tokens));
   $('heatmap-box').innerHTML = ov.heatmap.map(d => {
     const ratio = d.tokens / maxDayTokens;
@@ -278,13 +214,12 @@ function renderOverview() {
     return `<div class="heat-cell ${cls}" title="${d.day}: ${fmtTokens(d.tokens, unit)} tokens (${d.requests} reqs)"></div>`;
   }).join('');
   const activeDays = ov.heatmap.filter(d => d.requests > 0).length;
-  $('heatmap-summary').textContent = `近 90 天活跃 ${activeDays} 天`;
+  $('heatmap-summary').textContent = tr('webActiveDays90', { count: activeDays });
 
-  // Models & Projects tables
   const renderGroupTable = (rows, emptyText) => {
-    if (!rows.length) return `<div class="muted">${emptyText}</div>`;
+    if (!rows.length) return `<div class="muted">${escapeHtml(emptyText)}</div>`;
     return `<table>
-      <thead><tr><th>名称</th><th>请求</th><th>Token</th><th>命中率</th><th>费用</th></tr></thead>
+      <thead><tr><th>${escapeHtml(tr('colName'))}</th><th>${escapeHtml(tr('colRequests'))}</th><th>${escapeHtml(tr('colTokens'))}</th><th>${escapeHtml(tr('colCacheHit'))}</th><th>${escapeHtml(tr('colCost'))}</th></tr></thead>
       <tbody>${rows.map(r => `<tr>
         <td>${escapeHtml(r.name)}</td>
         <td>${r.requests}</td>
@@ -294,8 +229,8 @@ function renderOverview() {
       </tr>`).join('')}</tbody>
     </table>`;
   };
-  $('model-table-box').innerHTML = renderGroupTable(ov.models, '暂无模型数据');
-  $('project-table-box').innerHTML = renderGroupTable([...ov.projects, ...ov.sources], '暂无项目数据');
+  $('model-table-box').innerHTML = renderGroupTable(ov.models, tr('webNoModelData'));
+  $('project-table-box').innerHTML = renderGroupTable([...ov.projects, ...ov.sources], tr('webNoProjectData'));
 
   renderRequestsTable();
   renderQuotaHistory();
@@ -308,18 +243,18 @@ function renderRequestsTable() {
   const unit = settings.tokenUnit || 'compact';
   const fx = ov.fxRates || {};
   const list = ov.recentRequests || [];
-  $('req-count-hint').textContent = `显示最近 ${list.length} 条请求`;
+  $('req-count-hint').textContent = tr('reqShowing', { count: list.length });
   if (!list.length) {
-    $('requests-table-box').innerHTML = '<div class="muted">当前筛选下无请求记录</div>';
+    $('requests-table-box').innerHTML = `<div class="muted">${escapeHtml(tr('webNoRequests'))}</div>`;
     return;
   }
   $('requests-table-box').innerHTML = `<table>
-    <thead><tr><th>时间</th><th>模型</th><th>来源</th><th>新输入</th><th>缓存</th><th>输出</th><th>命中</th><th>TTFT / TPS</th><th>费用</th><th>标记</th></tr></thead>
+    <thead><tr><th>${escapeHtml(tr('colTime'))}</th><th>${escapeHtml(tr('colModel'))}</th><th>${escapeHtml(tr('colSource'))}</th><th>${escapeHtml(tr('colNewInput'))}</th><th>${escapeHtml(tr('colCached'))}</th><th>${escapeHtml(tr('colOutput'))}</th><th>${escapeHtml(tr('colCacheHit'))}</th><th>TTFT / TPS</th><th>${escapeHtml(tr('colCost'))}</th><th>${escapeHtml(tr('colStatus'))}</th></tr></thead>
     <tbody>${list.map(r => {
       const tags = [];
-      if (r.cacheDrop) tags.push('<span class="tag tag-danger">掉缓存</span>');
-      if (r.compacted) tags.push('<span class="tag tag-warn">压缩</span>');
-      if (r.modelChanged) tags.push('<span class="tag">换模</span>');
+      if (r.cacheDrop) tags.push(`<span class="tag tag-danger">${escapeHtml(tr('badgeCacheDrop'))}</span>`);
+      if (r.compacted) tags.push(`<span class="tag tag-warn">${escapeHtml(tr('badgeCompacted'))}</span>`);
+      if (r.modelChanged) tags.push(`<span class="tag">${escapeHtml(tr('badgeModelChanged'))}</span>`);
       const timeStr = r.timestampMs ? new Date(r.timestampMs).toLocaleString() : '--';
       return `<tr>
         <td>${escapeHtml(timeStr)}</td>
@@ -340,20 +275,20 @@ function renderRequestsTable() {
 function renderSessionsList() {
   const box = $('sessions-list-box');
   if (state.searchResults) {
-    $('sessions-list-title').textContent = `检索结果 (${state.searchResults.length})`;
+    $('sessions-list-title').textContent = tr('webSearchResultsTitle', { n: state.searchResults.length });
     if (!state.searchResults.length) {
-      box.innerHTML = '<div class="muted">没有匹配的历史记录</div>';
+      box.innerHTML = `<div class="muted">${escapeHtml(tr('webNoSearchHits'))}</div>`;
       return;
     }
     box.innerHTML = state.searchResults.map(item => `
       <div class="session-item ${state.selectedThreadId === item.threadId ? 'active' : ''}" data-tid="${escapeHtml(item.threadId)}">
         <div class="session-item-title">${escapeHtml(item.title)}</div>
-        <div class="session-item-meta">${escapeHtml(item.sourceKind)} · 命中 ${item.hitCount} 处</div>
+        <div class="session-item-meta">${escapeHtml(item.sourceKind)} · ${escapeHtml(tr('sessHits', { n: item.hitCount }))}</div>
         <div class="session-item-meta">${escapeHtml(item.hits[0]?.snippet || '')}</div>
       </div>
     `).join('');
   } else {
-    $('sessions-list-title').textContent = `最近会话 (${state.sessions.length})`;
+    $('sessions-list-title').textContent = tr('webRecentSessionsTitle', { n: state.sessions.length });
     box.innerHTML = state.sessions.map(s => `
       <div class="session-item ${state.selectedThreadId === s.id ? 'active' : ''}" data-tid="${escapeHtml(s.id)}">
         <div class="session-item-title">${escapeHtml(s.title)}</div>
@@ -386,26 +321,26 @@ async function loadSessionDetail(threadId) {
         Thread: <code>${escapeHtml(threadId)}</code> · Workspace: <code>${escapeHtml(detail.meta?.cwd || '')}</code>
       </div>
       <div>
-        <strong>轮次</strong>: ${parsed?.turns?.length ?? 0} ·
-        <strong>请求</strong>: ${parsed?.requests?.length ?? 0} ·
-        <strong>压缩次数</strong>: ${parsed?.compactionCount ?? 0} ·
-        <strong>最新上下文</strong>: ${ctx ? `${fmtTokens(ctx.usedTokens)} (${ctx.usedPercent ?? '--'}%)` : '--'}
+        <strong>${escapeHtml(tr('webSessionTurns'))}</strong>: ${parsed?.turns?.length ?? 0} ·
+        <strong>${escapeHtml(tr('webSessionReqs'))}</strong>: ${parsed?.requests?.length ?? 0} ·
+        <strong>${escapeHtml(tr('webSessionCompactions'))}</strong>: ${parsed?.compactionCount ?? 0} ·
+        <strong>${escapeHtml(tr('webSessionLatestCtx'))}</strong>: ${ctx ? `${fmtTokens(ctx.usedTokens)} (${ctx.usedPercent ?? '--'}%)` : '--'}
       </div>
       <div>
-        <div class="muted" style="margin-bottom:4px;">CLI 分支 / 恢复命令：</div>
+        <div class="muted" style="margin-bottom:4px;">${escapeHtml(tr('webCliCommands'))}</div>
         <pre class="code-box">${escapeHtml(detail.forkCommand)}\n${escapeHtml(detail.resumeCommand)}</pre>
       </div>
       ${subs.length ? `<div>
-        <strong>关联 Subagents (${subs.length})</strong>
+        <strong>${escapeHtml(tr('webLinkedSubagents', { n: subs.length }))}</strong>
         <ul>${subs.map(sub => `<li><strong>${escapeHtml(sub.agentNickname || sub.title)}</strong> (${escapeHtml(sub.status)}) — ${escapeHtml(sub.model || '-')} · ${fmtTokens(sub.totalTokens)} tokens</li>`).join('')}</ul>
       </div>` : ''}
       <div>
-        <strong>对话预览</strong>
-        ${(parsed?.turns || []).slice(-6).map((t, idx) => `
+        <strong>${escapeHtml(tr('webChatPreview'))}</strong>
+        ${(parsed?.turns || []).slice(-6).map((turn, idx) => `
           <div style="border-top:1px solid var(--pt-border);padding-top:8px;margin-top:8px;">
-            <div class="muted">Turn ${idx + 1} · ${escapeHtml(t.model || '')} · 工具 ${t.toolCalls?.length || 0} 次</div>
-            ${t.userMessages?.length ? `<div><strong>User:</strong> ${escapeHtml(t.userMessages[0].slice(0, 240))}</div>` : ''}
-            ${t.assistantMessages?.length ? `<div><strong>Assistant:</strong> ${escapeHtml(t.assistantMessages[0].slice(0, 300))}</div>` : ''}
+            <div class="muted">${escapeHtml(tr('webTurnMeta', { n: idx + 1, model: turn.model || '', tools: turn.toolCalls?.length || 0 }))}</div>
+            ${turn.userMessages?.length ? `<div><strong>${escapeHtml(tr('dnaUser'))}:</strong> ${escapeHtml(turn.userMessages[0].slice(0, 240))}</div>` : ''}
+            ${turn.assistantMessages?.length ? `<div><strong>${escapeHtml(tr('dnaAssistant'))}:</strong> ${escapeHtml(turn.assistantMessages[0].slice(0, 300))}</div>` : ''}
           </div>
         `).join('')}
       </div>
@@ -427,14 +362,14 @@ function renderLive() {
   }
 
   const threadsHtml = live.activeThreads?.length
-    ? live.activeThreads.map(t => `<div class="session-item">
-        <div class="session-item-title">${escapeHtml(t.threadId)} · <span class="tag">${escapeHtml(t.status)}</span></div>
-        <div class="session-item-meta">${escapeHtml(t.cwd || '')} · 工具累计 ${t.toolCount} · 当前: ${escapeHtml(t.currentTool || '空闲')}</div>
+    ? live.activeThreads.map(item => `<div class="session-item">
+        <div class="session-item-title">${escapeHtml(item.threadId)} · <span class="tag">${escapeHtml(item.status)}</span></div>
+        <div class="session-item-meta">${escapeHtml(item.cwd || '')} · ${escapeHtml(tr('webToolsCount', { n: item.toolCount }))} · ${escapeHtml(tr('webCurrentLabel'))}: ${escapeHtml(item.currentTool || tr('hudIdle'))}</div>
       </div>`).join('')
-    : '<div class="muted">当前暂无通过 Hooks 捕获的活跃会话（运行一次 Codex 对话后会自动出现）。</div>';
+    : `<div class="muted">${escapeHtml(tr('webNoLiveThreads'))}</div>`;
 
   const eventsHtml = live.recentEvents?.length
-    ? `<table><thead><tr><th>时间</th><th>事件</th><th>Thread</th><th>工具</th></tr></thead><tbody>
+    ? `<table><thead><tr><th>${escapeHtml(tr('colTime'))}</th><th>${escapeHtml(tr('webColEvent'))}</th><th>Thread</th><th>${escapeHtml(tr('webColTool'))}</th></tr></thead><tbody>
       ${live.recentEvents.slice(0, 20).map(ev => `<tr>
         <td>${new Date(ev.ts).toLocaleTimeString()}</td>
         <td>${escapeHtml(ev.event)}</td>
@@ -449,7 +384,7 @@ function renderLive() {
 function renderQuotaHistory() {
   const hist = state.overview?.quotaHistory || [];
   if (!hist.length) {
-    $('quota-history-chart').innerHTML = '<div class="muted">暂无历史额度采样，使用一段时间后会自动积累消耗曲线。</div>';
+    $('quota-history-chart').innerHTML = `<div class="muted">${escapeHtml(tr('webNoQuotaHistory'))}</div>`;
     return;
   }
   const W = 760, H = 220, P = 24;
@@ -472,64 +407,72 @@ function renderSettings() {
   const st = state.status;
   if (!st) return;
   const s = st.settings;
+  const lang = currentLang();
+  const unitZhLabel = lang === 'zh-TW' ? '萬 / 億' : '万 / 亿';
+  const langOptions = [
+    `<option value="auto" ${(!s.language || s.language === 'auto') ? 'selected' : ''}>${escapeHtml(tr('langAuto'))}</option>`,
+    ...UI_LANGUAGES.map(code => `<option value="${code}" ${s.language === code ? 'selected' : ''}>${escapeHtml(LANGUAGE_META[code].label)}</option>`)
+  ].join('');
+  const themeLabel = preset => {
+    const key = `theme_${preset.id}`;
+    const val = tr(key);
+    return val !== key ? val : preset.name;
+  };
+
   $('settings-general-form').innerHTML = `
     <div class="form-row">
-      <label>启用 Codex Powertools</label>
+      <label>${escapeHtml(tr('setEnabledTitle'))}</label>
       <input type="checkbox" id="set-enabled" ${s.enabled !== false ? 'checked' : ''} />
     </div>
     <div class="form-row">
-      <label>语言 / Language</label>
-      <select class="select" id="set-lang">
-        <option value="zh-CN" ${s.language === 'zh-CN' ? 'selected' : ''}>简体中文</option>
-        <option value="zh-TW" ${s.language === 'zh-TW' ? 'selected' : ''}>繁體中文</option>
-        <option value="en" ${s.language === 'en' ? 'selected' : ''}>English</option>
-      </select>
+      <label>${escapeHtml(tr('setLangTitle'))}</label>
+      <select class="select" id="set-lang">${langOptions}</select>
     </div>
     <div class="form-row">
-      <label>外观主题</label>
+      <label>${escapeHtml(tr('setThemeTitle'))}</label>
       <select class="select" id="set-theme">
-        <option value="auto" ${s.theme === 'auto' ? 'selected' : ''}>跟随系统</option>
-        <option value="light" ${s.theme === 'light' ? 'selected' : ''}>浅色</option>
-        <option value="dark" ${s.theme === 'dark' ? 'selected' : ''}>深色</option>
+        <option value="auto" ${s.theme === 'auto' ? 'selected' : ''}>${escapeHtml(tr('setThemeAuto'))}</option>
+        <option value="light" ${s.theme === 'light' ? 'selected' : ''}>${escapeHtml(tr('setThemeLight'))}</option>
+        <option value="dark" ${s.theme === 'dark' ? 'selected' : ''}>${escapeHtml(tr('setThemeDark'))}</option>
       </select>
     </div>
     <div class="form-row">
-      <label>Token 单位</label>
+      <label>${escapeHtml(tr('setUnitTitle'))}</label>
       <select class="select" id="set-unit">
         <option value="compact" ${s.tokenUnit === 'compact' ? 'selected' : ''}>K / M / B</option>
-        <option value="zh" ${s.tokenUnit === 'zh' ? 'selected' : ''}>万 / 亿</option>
+        <option value="zh" ${s.tokenUnit === 'zh' ? 'selected' : ''}>${unitZhLabel}</option>
       </select>
     </div>
     <div class="form-row">
-      <label>开启可选 CDP 桌面浮窗注入</label>
+      <label>${escapeHtml(tr('webEnableCdp'))}</label>
       <input type="checkbox" id="set-cdp" ${s.cdpEnabled ? 'checked' : ''} />
     </div>
     <div class="form-row">
-      <label>启用外部子智能体 MCP (Opt-in)</label>
+      <label>${escapeHtml(tr('webEnableExt'))}</label>
       <input type="checkbox" id="set-ext" ${s.externalWorkerEnabled ? 'checked' : ''} />
     </div>
-    <button class="btn btn-primary" id="save-general-btn">保存常规设置</button>
+    <button class="btn btn-primary" id="save-general-btn">${escapeHtml(tr('webSaveGeneral'))}</button>
   `;
 
   $('settings-css-form').innerHTML = `
     <div class="form-row">
-      <label>主题预设</label>
+      <label>${escapeHtml(tr('webThemePreset'))}</label>
       <select class="select" id="set-preset">
-        ${(st.themes || []).map(t => `<option value="${escapeHtml(t.id)}" ${s.activeThemeId === t.id ? 'selected' : ''}>${escapeHtml(t.name)}</option>`).join('')}
+        ${(st.themes || []).map(preset => `<option value="${escapeHtml(preset.id)}" ${s.activeThemeId === preset.id ? 'selected' : ''}>${escapeHtml(themeLabel(preset))}</option>`).join('')}
       </select>
     </div>
     <div class="form-row">
-      <label>启用自定义 CSS</label>
+      <label>${escapeHtml(tr('setCssAttach'))}</label>
       <input type="checkbox" id="set-css-enabled" ${s.customCssEnabled ? 'checked' : ''} />
     </div>
-    <textarea class="textarea" id="set-css-text" placeholder="/* 自定义 CSS 变量与样式 */">${escapeHtml(s.customCss || '')}</textarea>
-    <button class="btn btn-primary" id="save-css-btn">应用样式</button>
+    <textarea class="textarea" id="set-css-text" placeholder="${escapeHtml(tr('webCssPlaceholder'))}">${escapeHtml(s.customCss || '')}</textarea>
+    <button class="btn btn-primary" id="save-css-btn">${escapeHtml(tr('webApplyCss'))}</button>
   `;
 
   $('settings-integration-box').innerHTML = `
-    <div>CDP 模式: <strong>${escapeHtml(st.cdp?.mode || 'standby')}</strong> (PortFile: <code>${escapeHtml(st.cdp?.portFile || '')}</code>)</div>
-    <div class="muted" style="margin-top:6px;">Hooks: ${st.hooks?.installed ? `已挂载 ${st.hooks.events} 类事件（已完整保留其他工具的 ${st.hooks.totalOtherEntries} 条原有 Hook）` : '未挂载'}</div>
-    <div class="muted" style="margin-top:6px;">如需开启桌面内嵌浮窗，可退出 Codex Desktop 后运行：<code>open -a /Applications/ChatGPT.app --args --remote-debugging-port=0</code></div>
+    <div>${escapeHtml(tr('webCdpMode'))}: <strong>${escapeHtml(st.cdp?.mode || 'standby')}</strong> (PortFile: <code>${escapeHtml(st.cdp?.portFile || '')}</code>)</div>
+    <div class="muted" style="margin-top:6px;">${escapeHtml(st.hooks?.installed ? tr('webHooksMounted', { events: st.hooks.events, others: st.hooks.totalOtherEntries }) : tr('webHooksNotMounted'))}</div>
+    <div class="muted" style="margin-top:6px;">${escapeHtml(tr('webCdpHint'))} <code>open -a /Applications/ChatGPT.app --args --remote-debugging-port=0</code></div>
   `;
 
   $('save-general-btn').onclick = () => saveSettings({
@@ -576,7 +519,7 @@ async function refreshAll() {
   if (state.status) {
     $('brand-version').textContent = `v${state.status.version}`;
     $('cdp-status-label').textContent = `CDP: ${state.status.cdp?.mode || 'standby'}`;
-    $('hooks-status-label').textContent = `Hooks: ${state.status.hooks?.installed ? `${state.status.hooks.events} events` : 'off'}`;
+    $('hooks-status-label').textContent = `Hooks: ${state.status.hooks?.installed ? tr('webHooksStatusEvents', { n: state.status.hooks.events }) : tr('webHooksStatusOff')}`;
     $('currency-select').value = state.status.settings?.currency || 'USD';
     $('range-select').value = params.get('range');
     applyThemeAndI18n(state.status.settings, state.status.themes);
@@ -587,9 +530,11 @@ async function refreshAll() {
   renderSessionsList();
   renderLive();
   renderSettings();
+  if (state.selectedDetail && state.selectedThreadId) {
+    await loadSessionDetail(state.selectedThreadId);
+  }
 }
 
-// Navigation
 for (const btn of document.querySelectorAll('.nav-btn')) {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
@@ -637,8 +582,8 @@ $('clear-search-btn').onclick = () => {
 $('copy-fork-btn').onclick = async () => {
   if (!state.selectedDetail?.forkCommand) return;
   await navigator.clipboard.writeText(state.selectedDetail.forkCommand);
-  $('copy-fork-btn').textContent = '已复制 ✓';
-  setTimeout(() => { $('copy-fork-btn').textContent = '复制 Fork 命令'; }, 1500);
+  $('copy-fork-btn').textContent = tr('btnCopied');
+  setTimeout(() => { $('copy-fork-btn').textContent = tr('sessCopyFork'); }, 1500);
 };
 $('export-md-btn').onclick = () => {
   if (!state.selectedThreadId) return;
@@ -652,7 +597,6 @@ $('clear-unread-btn').onclick = async () => {
   }
 };
 
-// SSE Live Stream
 const es = new EventSource('/api/live/stream');
 es.addEventListener('live', ev => {
   try {

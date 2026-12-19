@@ -1,6 +1,6 @@
 {
   "name": "codex-powertools",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Local context telemetry, 5h/weekly quota pace & forecast, token/cache/TTFT/TPS analytics, session replay, context DNA, security radar, Git worktree hub, 13 MCP tools, live hooks HUD, and non-invasive CDP desktop overlay for OpenAI Codex.",
   "author": {
     "name": "Brandon030722",
@@ -24,7 +24,7 @@
   "interface": {
     "displayName": "Codex Powertools",
     "shortDescription": "Telemetry, quota, replay, security radar & live HUD",
-    "longDescription": "Read-only local telemetry dashboard, 5h & weekly quota pace tracker with burn-rate forecast, model/project token & cost breakdown, What-If billing simulator, session replay, context DNA anatomy, security radar, Git worktree command center, full-text rollout search, Markdown export, live hooks HUD, 13 MCP tools, and opt-in external subagent delegation.",
+    "longDescription": "Read-only local telemetry dashboard, 5h & weekly quota pace tracker with burn-rate forecast, model/project token & cost breakdown, What-If billing simulator, session replay, context DNA anatomy, security radar, Git worktree command center, full-text rollout search, Markdown export, live hooks HUD, 8-language UI (auto + EN/zh-CN/zh-TW/FR/JA/DE/PT/ES), 13 MCP tools, and opt-in external subagent delegation.",
     "developerName": "Brandon030722",
     "category": "Developer Tools",
     "capabilities": [

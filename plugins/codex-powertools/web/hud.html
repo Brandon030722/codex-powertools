@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -34,39 +34,55 @@
         <div class="muted" id="hud-sub">Loading...</div>
       </div>
       <div style="display:flex;gap:6px;">
-        <button class="btn" id="hud-refresh">刷新</button>
-        <a class="btn" href="/" target="_blank">完整面板</a>
+        <button class="btn" id="hud-refresh" data-i18n="btnRefresh">Refresh</button>
+        <a class="btn" href="/" target="_blank" data-i18n="hudCompletePanel">Full Panel</a>
       </div>
     </div>
 
     <div class="card">
-      <div class="row"><span class="title">额度状态</span><span class="muted" id="hud-plan">--</span></div>
+      <div class="row"><span class="title" data-i18n="hudQuotaTitle">Quota Status</span><span class="muted" id="hud-plan">--</span></div>
       <div style="margin-top:8px;">
-        <div class="row"><span>5h 窗口</span><span id="hud-5h">--</span></div>
+        <div class="row"><span data-i18n="ovFiveHourWindow">5h Window</span><span id="hud-5h">--</span></div>
         <div class="bar"><div class="fill" id="bar-5h" style="width:0%"></div></div>
       </div>
       <div style="margin-top:8px;">
-        <div class="row"><span>7 天周限额</span><span id="hud-wk">--</span></div>
+        <div class="row"><span data-i18n="ovWeeklyWindow">7-Day Weekly Quota</span><span id="hud-wk">--</span></div>
         <div class="bar"><div class="fill" id="bar-wk" style="width:0%"></div></div>
       </div>
     </div>
 
     <div class="card">
-      <div class="row"><span class="title">本轮消耗 & 缓存</span><span class="muted" id="hud-reqs">--</span></div>
+      <div class="row"><span class="title" data-i18n="hudUsageTitle">Current Usage &amp; Cache</span><span class="muted" id="hud-reqs">--</span></div>
       <div class="row" style="margin-top:8px;">
-        <div><div class="muted">总 Token</div><div class="val" id="hud-tok">--</div></div>
-        <div><div class="muted">缓存命中</div><div class="val" id="hud-hit">--</div></div>
-        <div><div class="muted">平均速率</div><div class="val" id="hud-tps">--</div></div>
+        <div><div class="muted" data-i18n="hudTotalTokens">Total Tokens</div><div class="val" id="hud-tok">--</div></div>
+        <div><div class="muted" data-i18n="hudCacheHit">Cache Hit</div><div class="val" id="hud-hit">--</div></div>
+        <div><div class="muted" data-i18n="hudAvgTps">Avg Speed</div><div class="val" id="hud-tps">--</div></div>
       </div>
     </div>
 
     <div class="card">
-      <div class="row"><span class="title">实时 Hooks 活动</span><span class="muted" id="hud-unread">0 未读</span></div>
-      <div id="hud-live" class="muted" style="margin-top:6px;">空闲</div>
+      <div class="row"><span class="title" data-i18n="hudLiveTitle">Live Hooks Activity</span><span class="muted" id="hud-unread">0 unread</span></div>
+      <div id="hud-live" class="muted" style="margin-top:6px;">Idle</div>
     </div>
   </div>
   <script type="module">
-    const fmt = n => n >= 1e6 ? `${(n/1e6).toFixed(2)}M` : n >= 1e3 ? `${(n/1e3).toFixed(1)}K` : String(n || 0);
+    import { resolveLanguage, t } from '/lib/i18n-data.mjs';
+
+    const fmt = (n, unit = 'compact', lang = 'en') => {
+      const v = Number(n) || 0;
+      if (unit === 'zh') {
+        const wan = lang === 'zh-TW' ? '萬' : '万';
+        const yi = lang === 'zh-TW' ? '億' : '亿';
+        if (v >= 1e8) return `${(v / 1e8).toFixed(2)}${yi}`;
+        if (v >= 1e4) return `${(v / 1e4).toFixed(1)}${wan}`;
+        return String(v);
+      }
+      if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+      if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+      if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+      return String(v);
+    };
+
     let loading = false;
     async function load() {
       if (loading || document.hidden) return;
@@ -76,28 +92,36 @@
         if (!ovRes.ok || !stRes.ok) return;
         const ov = await ovRes.json();
         const st = await stRes.json();
+        const lang = resolveLanguage(st.settings?.language || 'auto', navigator.language || '');
+        const tr = (k, vars) => t(lang, k, vars);
+        const unit = st.settings?.tokenUnit || 'compact';
+        document.documentElement.lang = lang;
+        for (const el of document.querySelectorAll('[data-i18n]')) {
+          el.textContent = tr(el.getAttribute('data-i18n'));
+        }
+
         const q = ov.quota;
         document.getElementById('hud-sub').textContent = `v${st.version} · ${st.cdp?.mode || 'standby'}`;
         document.getElementById('hud-plan').textContent = q?.planType || '--';
         if (q?.fiveHour) {
-          document.getElementById('hud-5h').textContent = `剩余 ${q.fiveHour.remainingPercent}%`;
+          document.getElementById('hud-5h').textContent = tr('hudLeft', { rem: q.fiveHour.remainingPercent });
           document.getElementById('bar-5h').style.width = `${q.fiveHour.usedPercent}%`;
         }
         if (q?.weekly) {
-          document.getElementById('hud-wk').textContent = `剩余 ${q.weekly.remainingPercent}%`;
+          document.getElementById('hud-wk').textContent = tr('hudLeft', { rem: q.weekly.remainingPercent });
           document.getElementById('bar-wk').style.width = `${q.weekly.usedPercent}%`;
         }
         const s = ov.summary || {};
-        document.getElementById('hud-reqs').textContent = `${s.requestCount || 0} 请求`;
-        document.getElementById('hud-tok').textContent = fmt(s.totalTokens);
+        document.getElementById('hud-reqs').textContent = tr('hudReqs', { n: s.requestCount || 0 });
+        document.getElementById('hud-tok').textContent = fmt(s.totalTokens, unit, lang);
         document.getElementById('hud-hit').textContent = s.cacheHitPercent != null ? `${s.cacheHitPercent}%` : '--';
         document.getElementById('hud-tps').textContent = s.avgTps != null ? `${s.avgTps}/s` : '--';
         const live = st.live;
-        document.getElementById('hud-unread').textContent = `${live?.unreadFinished || 0} 未读`;
-        const running = (live?.activeThreads || []).filter(t => t.status === 'running' || t.status === 'compacting');
+        document.getElementById('hud-unread').textContent = tr('hudUnread', { n: live?.unreadFinished || 0 });
+        const running = (live?.activeThreads || []).filter(th => th.status === 'running' || th.status === 'compacting');
         document.getElementById('hud-live').textContent = running.length
-          ? running.map(t => `${t.threadId.slice(0,8)} (${t.status === 'compacting' ? 'compacting' : (t.currentTool || 'thinking')})`).join(', ')
-          : '当前无运行中任务';
+          ? running.map(th => `${th.threadId.slice(0,8)} (${th.status === 'compacting' ? tr('monCompacting') : (th.currentTool || 'thinking')})`).join(', ')
+          : tr('hudNoRunning');
       } catch {} finally {
         loading = false;
       }

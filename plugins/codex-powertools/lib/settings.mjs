@@ -3,8 +3,9 @@ import { readJsonSafe, atomicWriteJson } from './atomic-fs.mjs';
 import { DEFAULT_PORT } from './paths.mjs';
 import { CURRENCY_META } from './pricing.mjs';
 import { CUSTOM_CSS_THEME_ID_RE } from './native-themes.mjs';
+import { SUPPORTED_LANGUAGES, UI_LANGUAGES } from './i18n-data.mjs';
 
-export const SUPPORTED_LANGUAGES = Object.freeze(['zh-CN', 'zh-TW', 'en']);
+export { SUPPORTED_LANGUAGES, UI_LANGUAGES };
 export const THEME_MODES = Object.freeze(['auto', 'light', 'dark']);
 export const CURRENCIES = Object.freeze(Object.keys(CURRENCY_META));
 export const TOKEN_UNITS = Object.freeze(['compact', 'zh']);
@@ -19,7 +20,7 @@ export const SOUND_PRESETS = Object.freeze(['chime', 'cat-purr', 'retro', 'subtl
 export const DEFAULT_SETTINGS = Object.freeze({
   // 1. 常规与外观
   enabled: true,
-  language: 'zh-CN',
+  language: 'auto',
   theme: 'auto',
   customFont: '',
   customFontWeight: 0,
@@ -87,7 +88,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   betaThinkingTranslate: false,
   betaTranslateEngine: 'free',
   betaTranslateMode: 'bilingual',
-  betaTranslateTargetLang: 'zh-CN',
+  betaTranslateTargetLang: 'en',
   betaPromptEnhance: false,
   betaPromptEnhanceHotkey: 'Alt+Shift+E',
   betaPromptEnhanceInstructions: '',
@@ -142,7 +143,7 @@ export function sanitizeSettingsPatch(patch) {
   if (['semantic', 'monochrome'].includes(patch.composerQuotaHaloTone)) out.composerQuotaHaloTone = patch.composerQuotaHaloTone;
   if (['free', 'ai'].includes(patch.betaTranslateEngine)) out.betaTranslateEngine = patch.betaTranslateEngine;
   if (['bilingual', 'replace'].includes(patch.betaTranslateMode)) out.betaTranslateMode = patch.betaTranslateMode;
-  if (SUPPORTED_LANGUAGES.includes(patch.betaTranslateTargetLang)) out.betaTranslateTargetLang = patch.betaTranslateTargetLang;
+  if (UI_LANGUAGES.includes(patch.betaTranslateTargetLang)) out.betaTranslateTargetLang = patch.betaTranslateTargetLang;
 
   if (Number.isInteger(patch.port) && patch.port >= 1024 && patch.port <= 65535) out.port = patch.port;
   if (Number.isInteger(patch.customFontWeight) && [0, 300, 400, 500, 600, 700].includes(patch.customFontWeight)) {

@@ -11,6 +11,7 @@
 <p align="center">
   <a href="../../README.md">English</a> ·
   <strong>简体中文</strong> ·
+  <a href="README.zh-TW.md">繁體中文</a> ·
   <a href="README.fr.md">Français</a> ·
   <a href="README.ja.md">日本語</a> ·
   <a href="README.de.md">Deutsch</a> ·
@@ -19,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.4.0-6D5EF8" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.4.1-6D5EF8" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-14B8A6" />
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22-3B82F6" />
   <img alt="Privacy" src="https://img.shields.io/badge/privacy-local--first-22C55E" />
@@ -58,6 +59,8 @@
 
 ## 核心特性
 
+- **原生 8 语言界面（自动跟随系统）**：桌面覆盖层、浮窗、右侧抽屉、命令面板、Web 看板、HUD 小窗与设置均支持 `auto` + `English` / `简体中文` / `繁體中文` / `Français` / `日本語` / `Deutsch` / `Português` / `Español` 实时切换。
+
 - **原生桌面融合（免改客户端 CDP 注入）**：
   - 左侧栏 `Powertools` 入口、运行中任务监控徽标、可选 `MM-DD` 日期前缀与运行光效。
   - 输入框底栏遥测胶囊：上下文圆环、速率与缓存命中双曲线浮窗、5h/7d 双环额度、可搜索本地 Git 分支切换（识别 Worktree 占用）、提示词弹药库快捷插入。
@@ -87,7 +90,7 @@ codex plugin add codex-powertools@codex-powertools
 指定版本标签：
 
 ```sh
-codex plugin marketplace add Brandon030722/codex-powertools --ref v0.4.0
+codex plugin marketplace add Brandon030722/codex-powertools --ref v0.4.1
 codex plugin add codex-powertools@codex-powertools
 ```
 
