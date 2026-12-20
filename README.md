@@ -21,7 +21,7 @@
 
 <p align="center">
   <img alt="Version" src="https://img.shields.io/badge/version-0.4.2-6D5EF8" />
-  <img alt="License" src="https://img.shields.io/badge/license-MIT-14B8A6" />
+  <a href="LICENSE"><img alt="MIT + NO CLAUDE (MITNC-1.0)" src="https://img.shields.io/badge/license-MITNC--1.0-14B8A6" /></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22-3B82F6" />
   <img alt="Privacy" src="https://img.shields.io/badge/privacy-local--first-22C55E" />
 </p>
@@ -150,4 +150,4 @@ npm run probe:cdp   # Check if Codex Desktop exposes a live CDP port
 
 - [Changelog](CHANGELOG.md)
 - [Marketplace Submission Guide](docs/MARKETPLACE_SUBMISSION.md) (standalone GitHub Marketplace + `openai/plugins` curated PR checklist)
-- [License (MIT)](LICENSE)
+- [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) for original project material. Section 2 excludes Anthropic and related parties. Third-party materials retain their own terms.

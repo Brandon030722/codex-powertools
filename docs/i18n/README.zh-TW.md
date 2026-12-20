@@ -21,7 +21,7 @@
 
 <p align="center">
   <img alt="Version" src="https://img.shields.io/badge/version-0.4.2-6D5EF8" />
-  <img alt="License" src="https://img.shields.io/badge/license-MIT-14B8A6" />
+  <a href="../../LICENSE"><img alt="License MITNC-1.0" src="https://img.shields.io/badge/license-MITNC--1.0-14B8A6" /></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22-3B82F6" />
   <img alt="Privacy" src="https://img.shields.io/badge/privacy-local--first-22C55E" />
 </p>
@@ -125,4 +125,4 @@ sh ./uninstall.sh
 ## 隱私與安全
 
 - 詳見 [PRIVACY.md](../../PRIVACY.md) 與 [SECURITY.md](../../SECURITY.md)。
-- [更新日誌](../../CHANGELOG.md) · [外掛市場上架指南](../MARKETPLACE_SUBMISSION.md) · [MIT 授權](../../LICENSE)
+- [更新日誌](../../CHANGELOG.md) · [外掛市場上架指南](../MARKETPLACE_SUBMISSION.md) · [MITNC-1.0 授權](../../LICENSE)

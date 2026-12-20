@@ -2,6 +2,11 @@
 
 All notable changes to **Codex Powertools** are documented in this file.
 
+## [Unreleased]
+
+### Changed
+- Adopted [MIT + NO CLAUDE (MITNC-1.0)](LICENSE) for original project material and included the license in the plugin directory. Earlier MIT releases and third-party terms are unchanged.
+
 ## [0.4.2] - 2026-12-20
 
 ### Fixed

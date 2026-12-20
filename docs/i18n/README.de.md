@@ -21,7 +21,7 @@
 
 <p align="center">
   <img alt="Version" src="https://img.shields.io/badge/version-0.4.2-6D5EF8" />
-  <img alt="Lizenz" src="https://img.shields.io/badge/license-MIT-14B8A6" />
+  <a href="../../LICENSE"><img alt="Lizenz MITNC-1.0" src="https://img.shields.io/badge/license-MITNC--1.0-14B8A6" /></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22-3B82F6" />
   <img alt="Datenschutz" src="https://img.shields.io/badge/privacy-local--first-22C55E" />
 </p>
@@ -94,4 +94,4 @@ npm test
 npm run probe:cdp
 ```
 
-- [Datenschutz](../../PRIVACY.md) · [Sicherheit](../../SECURITY.md) · [Changelog](../../CHANGELOG.md) · [Marketplace-Leitfaden](../MARKETPLACE_SUBMISSION.md) · [MIT-Lizenz](../../LICENSE)
+- [Datenschutz](../../PRIVACY.md) · [Sicherheit](../../SECURITY.md) · [Changelog](../../CHANGELOG.md) · [Marketplace-Leitfaden](../MARKETPLACE_SUBMISSION.md) · [MITNC-1.0-Lizenz](../../LICENSE)
