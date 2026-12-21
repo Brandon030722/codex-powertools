@@ -17,6 +17,7 @@ import { createQuotaTracker } from '../lib/quota.mjs';
 import { createRolloutScanner } from '../lib/rollout-parser.mjs';
 import { startPowertoolsServer } from '../lib/server.mjs';
 import { createSettingsStore } from '../lib/settings.mjs';
+import { createSharpnessProbe } from '../lib/sharpness-probe.mjs';
 import { createWebdavSync } from '../lib/sync-manager.mjs';
 import { createTranslator } from '../lib/translator.mjs';
 import { createUpdater } from '../lib/updater.mjs';
@@ -90,14 +91,26 @@ export async function runDaemon() {
   const quotaTracker = createQuotaTracker({ paths, scanner, profiler });
   const themeStore = createThemeStore(paths.dataDir);
   const compatGuard = createCompatGuard({ threshold: 3 });
-  const updater = createUpdater({ paths, settingsStore });
+  let cdpHost = null;
+  const updater = createUpdater({
+    paths,
+    settingsStore,
+    onChange() {
+      cdpHost?.notifyUpdateStatusChanged?.();
+    }
+  });
   const translator = createTranslator({ dataDir: paths.dataDir, settingsStore });
   const webdavSync = createWebdavSync({ dataDir: paths.dataDir, settingsStore, themeStore });
   const promptStore = createPromptStore(paths.promptsFile);
   const notifier = createNotifier({ settingsStore });
   const analyticsCache = createAnalyticsCache({ ttlMs: 3000 });
 
-  let cdpHost = null;
+  const sharpnessProbe = createSharpnessProbe({
+    paths,
+    onChange() {
+      cdpHost?.notifySharpnessUpdated?.();
+    }
+  });
   const liveState = createLiveStateStore({
     onUpdate(snap) {
       cdpHost?.pushLiveUpdate?.(snap);
@@ -123,6 +136,7 @@ export async function runDaemon() {
     promptStore,
     notifier,
     analyticsCache,
+    sharpnessProbe,
     getServerOrigin: () => serverOrigin,
     version: pkg.version
   });
@@ -144,6 +158,7 @@ export async function runDaemon() {
     promptStore,
     notifier,
     analyticsCache,
+    sharpnessProbe,
     version: pkg.version
   });
   serverOrigin = srv.origin;
@@ -158,14 +173,14 @@ export async function runDaemon() {
     if (settingsStore.get().autoCheckUpdates) {
       void updater.checkForUpdates().catch(() => {});
     }
-  }, 30_000);
+  }, 8_000);
   updateCheckTimer.unref?.();
 
   const periodicUpdateTimer = setInterval(() => {
     if (settingsStore.get().autoCheckUpdates) {
       void updater.checkForUpdates().catch(() => {});
     }
-  }, 6 * 60 * 60 * 1000);
+  }, 4 * 60 * 60 * 1000);
   periodicUpdateTimer.unref?.();
 
   const shutdown = async () => {

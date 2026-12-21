@@ -18,6 +18,7 @@
   const HALO_ATTR = 'data-codex-powertools-halo';
   const MASCOT_ATTR = 'data-codex-powertools-mascots';
   const RIGHT_BTN_ATTR = 'data-codex-powertools-rbtn';
+  const UPDATE_PILL_ATTR = 'data-codex-powertools-update-pill';
   const MAIN_FRAME_ATTR = 'data-pt-main-frame';
   const POPOVER_ID = 'codex-powertools-popover-host';
   const WORKSPACE_ID = 'codex-powertools-workspace-host';
@@ -149,6 +150,12 @@
   let lastWorkspaceTheme = '';
   let lastWorkspaceLang = '';
   let lastOutlineNodes = [];
+  let sharpnessModel = '';
+  let sharpnessError = '';
+  let sharpnessRunning = false;
+  let updatePillBusy = false;
+  let updatePillError = '';
+  let updatePillResetTimer = null;
 
   function activeLang() {
     const i18n = globalThis.__codexPowertoolsI18n;
@@ -302,7 +309,7 @@
         user-select: none; flex: 0 1 auto; min-width: 0; overflow: hidden;
       }
       [${COMPOSER_ATTR}="1"] .pt-chip {
-        display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 5px;
+        display: inline-flex; align-items: center; gap: 3px; height: 26px; padding: 0 4px;
         border-radius: 9999px; border: 0; background: transparent; color: inherit;
         font: inherit; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums;
         flex: none;
@@ -316,15 +323,17 @@
         flex: 0 1 auto; min-width: 0;
       }
       [${COMPOSER_ATTR}="1"] [data-pt-chip="git"] .pt-chip-lbl {
-        max-width: 82px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
       [${COMPOSER_ATTR}="1"] [data-pt-chip="prompts"] {
-        flex: none; padding: 0 6px;
+        flex: none; padding: 0 5px;
       }
-      @media (max-width: 920px) {
-        [${COMPOSER_ATTR}="1"] [data-pt-chip="git"] .pt-chip-lbl { display: none; }
+      [${COMPOSER_ATTR}="1"][data-pt-hide-git="1"] [data-pt-chip="git"] { display: none !important; }
+      [${COMPOSER_ATTR}="1"][data-pt-hide-speed="1"] [data-pt-chip="speed"] { display: none !important; }
+      @media (max-width: 1020px) {
+        [${COMPOSER_ATTR}="1"] [data-pt-chip="git"] { display: none !important; }
       }
-      @media (max-width: 780px) {
+      @media (max-width: 820px) {
         [${COMPOSER_ATTR}="1"] [data-pt-chip="speed"] { display: none !important; }
       }
       [${NAV_ATTR}="1"][data-pt-open="true"] {
@@ -357,6 +366,41 @@
       [${RIGHT_BTN_ATTR}="1"] .pt-rbtn-dot {
         position: absolute; right: 4px; bottom: 4px; width: 5.5px; height: 5.5px; border-radius: 50%;
         box-shadow: 0 0 0 1.5px var(--color-surface, #ffffff);
+      }
+      @keyframes ptUpdPulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.72; }
+      }
+      [${UPDATE_PILL_ATTR}="1"] {
+        display: inline-flex; align-items: center; gap: 5px; flex: none;
+        height: 24px; padding: 0 10px; margin-right: 4px; border: 0; border-radius: 9999px;
+        background: linear-gradient(135deg, #2563eb 0%, #3b82f6 100%);
+        color: #ffffff; font: 600 11.5px/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+        letter-spacing: -0.01em; white-space: nowrap; cursor: pointer;
+        box-shadow: 0 1px 2px rgba(37,99,235,0.28), 0 0 0 1px rgba(255,255,255,0.16) inset;
+        -webkit-app-region: no-drag; app-region: no-drag;
+        transition: filter 120ms ease, transform 120ms ease, box-shadow 120ms ease;
+      }
+      [${UPDATE_PILL_ATTR}="1"]:hover:not(:disabled) {
+        filter: brightness(1.08);
+        box-shadow: 0 2px 6px rgba(37,99,235,0.38), 0 0 0 1px rgba(255,255,255,0.22) inset;
+      }
+      [${UPDATE_PILL_ATTR}="1"]:active:not(:disabled) {
+        transform: scale(0.97);
+      }
+      [${UPDATE_PILL_ATTR}="1"]:disabled {
+        cursor: wait;
+        animation: ptUpdPulse 1.2s ease-in-out infinite;
+      }
+      [${UPDATE_PILL_ATTR}="1"][data-pt-error="1"] {
+        background: linear-gradient(135deg, #dc2626 0%, #ef4444 100%);
+        box-shadow: 0 1px 2px rgba(220,38,38,0.32), 0 0 0 1px rgba(255,255,255,0.18) inset;
+      }
+      [${UPDATE_PILL_ATTR}="1"][data-pt-fixed="1"] {
+        position: fixed; top: 9px; right: 16px; margin-right: 0; z-index: 2147482600;
+      }
+      [${UPDATE_PILL_ATTR}="1"] svg {
+        width: 12px; height: 12px; flex: none;
       }
       [data-pt-date-badge="1"] {
         font-size: 10.5px; opacity: 0.58; margin-right: 4px; font-variant-numeric: tabular-nums; flex: none;
@@ -486,6 +530,33 @@
 
   function promptsSvg(size = 13) {
     return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" style="flex:none;opacity:0.85;"><path d="M3 2.75A1.25 1.25 0 0 1 4.25 1.5h7.5A1.25 1.25 0 0 1 13 2.75v10.5l-5-3-5 3V2.75Z"/></svg>`;
+  }
+
+  function sharpSvg(color = 'currentColor', size = 13) {
+    return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none;"><path d="M3 11.5a5 5 0 1 1 10 0"/><path d="M8 8.5l2.6-2.8"/><circle cx="8" cy="11.5" r="1" fill="${color}" stroke="none"/></svg>`;
+  }
+
+  async function triggerSharpnessProbe(model = '') {
+    if (sharpnessRunning) return;
+    sharpnessRunning = true;
+    sharpnessError = '';
+    renderAllAnchors();
+    if (workspaceOpen) void renderWorkspaceOverlay();
+    try {
+      const res = await rpc('runSharpnessProbe', { model: model || '' }, 110000);
+      if (res?.summary) {
+        state = { ...state, sharpness: res.summary };
+      }
+      if (!res?.ok) {
+        sharpnessError = res?.error || 'Probe failed';
+      }
+    } catch (err) {
+      sharpnessError = err?.message || String(err);
+    } finally {
+      sharpnessRunning = false;
+      renderAllAnchors();
+      if (workspaceOpen) void renderWorkspaceOverlay();
+    }
   }
 
   function renderPromptVars(template) {
@@ -897,6 +968,7 @@
         <button type="button" class="pt-chip" data-pt-chip="context"></button>
         <button type="button" class="pt-chip" data-pt-chip="speed"></button>
         <button type="button" class="pt-chip" data-pt-chip="quota"></button>
+        <button type="button" class="pt-chip" data-pt-chip="sharpness"></button>
         <button type="button" class="pt-chip" data-pt-chip="git" style="display:none;"></button>
         <button type="button" class="pt-chip" data-pt-chip="prompts"></button>
       `;
@@ -973,6 +1045,29 @@
     qEl.title = qTitle;
     qEl.innerHTML = `${dualQuotaSvg(wkRem ?? 0, fhRem ?? 0, mutedTone)}<span>${qLabel}</span>`;
 
+    const sharpEl = cluster.querySelector('[data-pt-chip="sharpness"]');
+    if (sharpEl) {
+      if (s.composerSharpnessPill !== false) {
+        const sharp = state?.sharpness;
+        const latest = sharp?.latest;
+        const isRun = Boolean(sharpnessRunning || sharp?.running);
+        sharpEl.style.display = 'inline-flex';
+        if (isRun) {
+          sharpEl.title = tr('sharpRunning');
+          sharpEl.innerHTML = `${sharpSvg(mutedTone ? 'currentColor' : '#635bff')}<span>…</span>`;
+        } else if (latest) {
+          const col = mutedTone ? 'currentColor' : (latest.color || '#10b981');
+          sharpEl.title = tr('sharpChipTestedTip', { lv: latest.level, score: latest.score, model: latest.model || 'default' });
+          sharpEl.innerHTML = `${sharpSvg(col)}<span style="color:${col};font-weight:500;">Lv.${latest.level}</span>`;
+        } else {
+          sharpEl.title = tr('sharpChipTip');
+          sharpEl.innerHTML = `${sharpSvg('currentColor')}<span>IQ</span>`;
+        }
+      } else {
+        sharpEl.style.display = 'none';
+      }
+    }
+
     const gitEl = cluster.querySelector('[data-pt-chip="git"]');
     if (s.composerGitPill !== false && sess?.gitBranch) {
       gitEl.style.display = 'inline-flex';
@@ -987,6 +1082,14 @@
     if (promptsEl) {
       promptsEl.title = tr('chipPromptsTitle');
       promptsEl.innerHTML = `${promptsSvg()}`;
+    }
+    cluster.removeAttribute('data-pt-hide-git');
+    cluster.removeAttribute('data-pt-hide-speed');
+    if (cluster.clientWidth > 0 && cluster.scrollWidth > cluster.clientWidth + 1) {
+      cluster.setAttribute('data-pt-hide-git', '1');
+      if (cluster.scrollWidth > cluster.clientWidth + 1) {
+        cluster.setAttribute('data-pt-hide-speed', '1');
+      }
     }
     return true;
   }
@@ -1083,6 +1186,35 @@
         </div>
         <div class="actions"><button class="btn primary" id="pt-open-vault">${esc(tr('popPromptsManage'))}</button></div>
       `;
+    } else if (kind === 'sharpness') {
+      const sharp = state?.sharpness || { latest: null, running: false, avgScore7d: null, deltaFromAvg: null };
+      const latest = sharp.latest || null;
+      const isRun = Boolean(sharpnessRunning || sharp.running);
+      const col = latest?.color || '#64748b';
+      const checkLabel = key => ({
+        logic: tr('sharpCheckLogic'),
+        code_trace: tr('sharpCheckCode'),
+        state_math: tr('sharpCheckMath'),
+        constraint: tr('sharpCheckRules'),
+        needle: tr('sharpCheckNeedle')
+      }[key] || key);
+      bodyHtml = `
+        <div class="hd"><span>${esc(tr('sharpTitle'))}</span><span class="muted">${esc(latest?.model || sess?.model || tr('sharpModelAuto'))}</span></div>
+        ${latest ? `
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:9px;background:${dark ? 'rgba(255,255,255,0.04)' : '#f8f9fb'};border:1px solid ${col}44;margin-bottom:8px;">
+            <span style="font-weight:700;color:${col};font-size:14px;">Lv.${latest.level} · ${esc(tr(`sharpLv${latest.level}`))}</span>
+            <strong style="font-size:15px;font-variant-numeric:tabular-nums;">${latest.score}/100</strong>
+          </div>
+          ${(latest.checks || []).map(c => `<div class="kv" title="${esc(tr('sharpExpectedTip', { exp: c.expected, act: c.actual }))}"><span>${c.passed ? '✓' : '✕'} ${esc(checkLabel(c.key))}</span><strong style="color:${c.passed ? '#10b981' : '#ef4444'};">${c.passed ? `+${c.weight}` : '0'}</strong></div>`).join('')}
+          ${!latest.jsonStrict ? `<div class="muted" style="color:#d97706;margin-top:4px;">${esc(tr('sharpStrictJsonWarn'))}</div>` : ''}
+          ${sharp.avgScore7d != null ? `<div class="muted" style="margin-top:4px;">${esc(tr('sharpAvgDelta', { avg: sharp.avgScore7d, delta: `${(sharp.deltaFromAvg ?? 0) >= 0 ? '+' : ''}${sharp.deltaFromAvg ?? 0}` }))}</div>` : ''}
+        ` : `<div class="muted" style="padding:8px 0;">${esc(tr('sharpUntestedHint'))}</div>`}
+        ${sharpnessError ? `<div class="muted" style="color:#ef4444;margin-top:4px;">${esc(tr('sharpErrPrefix', { err: sharpnessError }))}</div>` : ''}
+        <div class="actions">
+          <button class="btn primary" id="pt-pop-sharp-run" ${isRun ? 'disabled' : ''}>${esc(isRun ? tr('sharpRunning') : tr('sharpRunBtn'))}</button>
+          <button class="btn" id="pt-open-panel">${esc(tr('popCtxOpenPanel'))}</button>
+        </div>
+      `;
     } else {
       const pace = q?.sevenDayPace;
       const fc = state?.quotaForecast;
@@ -1120,6 +1252,16 @@
     document.documentElement.appendChild(host);
 
     shadow.getElementById('pt-open-panel')?.addEventListener('click', () => { closePopover(); void toggleWorkspace(true); });
+    shadow.getElementById('pt-pop-sharp-run')?.addEventListener('click', async e => {
+      const btn = e.currentTarget;
+      if (btn) { btn.disabled = true; btn.textContent = tr('sharpRunning'); }
+      await triggerSharpnessProbe(sess?.model || '');
+      if (!disposed && activePopoverKind === 'sharpness') {
+        const anchor = document.querySelector(`[${COMPOSER_ATTR}="1"] [data-pt-chip="sharpness"]`);
+        closePopover();
+        if (anchor) void togglePopover('sharpness', anchor);
+      }
+    });
     shadow.getElementById('pt-open-vault')?.addEventListener('click', () => { closePopover(); activeTab = 'prompts'; void toggleWorkspace(true); });
     shadow.getElementById('pt-pop-prompt-search')?.addEventListener('input', e => {
       const qVal = e.target.value.toLowerCase();
@@ -1244,6 +1386,159 @@
     if (rightDrawerOpen && !workspaceOpen) renderRightDrawer();
   }
 
+  function isNewerVersion(nextVer, curVer) {
+    const parse = v => {
+      const m = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?/.exec(String(v || '').trim());
+      if (!m) return null;
+      return {
+        nums: [Number(m[1]), Number(m[2]), Number(m[3])],
+        pre: m[4] ? m[4].split('.') : []
+      };
+    };
+    const a = parse(nextVer);
+    const b = parse(curVer);
+    if (!a || !b) return false;
+    for (let i = 0; i < 3; i++) {
+      if (a.nums[i] !== b.nums[i]) return a.nums[i] > b.nums[i];
+    }
+    if (!a.pre.length && !b.pre.length) return false;
+    if (!a.pre.length) return true;
+    if (!b.pre.length) return false;
+    const len = Math.max(a.pre.length, b.pre.length);
+    for (let i = 0; i < len; i++) {
+      const l = a.pre[i];
+      const r = b.pre[i];
+      if (l === undefined) return false;
+      if (r === undefined) return true;
+      if (l === r) continue;
+      const ln = /^\d+$/.test(l);
+      const rn = /^\d+$/.test(r);
+      if (ln && rn) return Number(l) > Number(r);
+      if (ln !== rn) return !ln;
+      return l > r;
+    }
+    return false;
+  }
+
+  function updatePillIconSvg() {
+    return '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 11V3.5"/><path d="M5 6.2 8 3.2l3 3"/><path d="M3 12.5h10"/></svg>';
+  }
+
+  function mountUpdatePill() {
+    const s = state?.settings || {};
+    let pill = document.querySelector(`[${UPDATE_PILL_ATTR}="1"]`);
+    if (s.enabled === false || s.autoCheckUpdates === false) {
+      pill?.remove();
+      return;
+    }
+
+    const upd = state?.updateStatus || null;
+    const lc = upd?.lastCheck || null;
+    const curVer = state?.version || upd?.currentVersion || '';
+    const nextVer = lc?.latestVersion || '';
+    const busyStatus = upd?.status === 'downloading' || upd?.status === 'verifying' || upd?.status === 'installing' || upd?.status === 'relaunching';
+    const hasUpdate = Boolean(lc?.updateAvailable && isNewerVersion(nextVer, curVer));
+    const shouldShow = hasUpdate || updatePillBusy || busyStatus;
+
+    if (!shouldShow) {
+      updatePillError = '';
+      if (!updatePillBusy && updatePillResetTimer) {
+        clearTimeout(updatePillResetTimer);
+        updatePillResetTimer = null;
+      }
+      pill?.remove();
+      return;
+    }
+
+    if (!pill) {
+      pill = document.createElement('button');
+      pill.type = 'button';
+      pill.setAttribute(UPDATE_PILL_ATTR, '1');
+      pill.addEventListener('click', async e => {
+        e.preventDefault();
+        e.stopPropagation();
+        const curUpd = state?.updateStatus || null;
+        const curBusy = curUpd?.status === 'downloading' || curUpd?.status === 'verifying' || curUpd?.status === 'installing' || curUpd?.status === 'relaunching';
+        if (updatePillBusy || curBusy) return;
+        updatePillBusy = true;
+        updatePillError = '';
+        if (updatePillResetTimer) clearTimeout(updatePillResetTimer);
+        updatePillResetTimer = setTimeout(() => {
+          updatePillResetTimer = null;
+          if (!disposed && updatePillBusy) {
+            updatePillBusy = false;
+            mountUpdatePill();
+          }
+        }, 60_000);
+        mountUpdatePill();
+        try {
+          const res = await rpc('applyUpdate', { autoRelaunch: true }, 120_000);
+          if (disposed) return;
+          if (res?.status === 'failed' || res?.status === 'rolled-back' || res?.status === 'busy') {
+            updatePillBusy = false;
+            updatePillError = res?.error || res?.status || 'failed';
+            if (updatePillResetTimer) { clearTimeout(updatePillResetTimer); updatePillResetTimer = null; }
+          } else if (res) {
+            state = { ...state, updateStatus: { ...(state?.updateStatus || {}), ...res } };
+            if (res.status !== 'relaunching' && res.status !== 'installing' && res.status !== 'downloading' && res.status !== 'verifying') {
+              updatePillBusy = false;
+              if (updatePillResetTimer) { clearTimeout(updatePillResetTimer); updatePillResetTimer = null; }
+            }
+          }
+        } catch (err) {
+          if (disposed) return;
+          updatePillBusy = false;
+          updatePillError = err?.message || String(err);
+          if (updatePillResetTimer) { clearTimeout(updatePillResetTimer); updatePillResetTimer = null; }
+        }
+        mountUpdatePill();
+      });
+    }
+
+    const slot = findTitlebarEndControls();
+    const rightBtn = document.querySelector(`[${RIGHT_BTN_ATTR}="1"]`);
+    if (slot) {
+      pill.removeAttribute('data-pt-fixed');
+      const anchor = (rightBtn && rightBtn.parentElement === slot.controlsRow) ? rightBtn : slot.tabWrapper;
+      if (pill.parentElement !== slot.controlsRow || (anchor && pill.nextSibling !== anchor)) {
+        if (anchor) slot.controlsRow.insertBefore(pill, anchor);
+        else slot.controlsRow.appendChild(pill);
+      }
+    } else {
+      const hdr = [...document.querySelectorAll('header.shell-header-controls')].find(h => isVisibleElement(h));
+      const fallbackRow = hdr?.querySelector('.inline-flex.items-center.no-drag') || hdr;
+      if (fallbackRow) {
+        pill.removeAttribute('data-pt-fixed');
+        const anchor = (rightBtn && rightBtn.parentElement === fallbackRow) ? rightBtn : fallbackRow.firstChild;
+        if (pill.parentElement !== fallbackRow) {
+          if (anchor) fallbackRow.insertBefore(pill, anchor);
+          else fallbackRow.appendChild(pill);
+        }
+      } else {
+        pill.setAttribute('data-pt-fixed', '1');
+        if (pill.parentElement !== document.documentElement) {
+          document.documentElement.appendChild(pill);
+        }
+      }
+    }
+
+    const isRestarting = upd?.status === 'relaunching';
+    const isBusy = busyStatus || updatePillBusy;
+    const label = isRestarting
+      ? tr('updPillRestarting')
+      : (isBusy ? tr('updPillUpdating') : tr('updPillLabel'));
+    const tip = updatePillError
+      ? tr('updPillFailed', { err: updatePillError })
+      : tr('updPillTip', { cur: curVer || '0.0.0', next: nextVer || curVer || '0.0.0' });
+
+    pill.disabled = isBusy;
+    if (updatePillError) pill.setAttribute('data-pt-error', '1');
+    else pill.removeAttribute('data-pt-error');
+    pill.title = tip;
+    pill.setAttribute('aria-label', tip);
+    pill.innerHTML = `${updatePillIconSvg()}<span>${esc(label)}</span>`;
+  }
+
   function renderRightDrawer() {
     let host = document.getElementById(RIGHT_DRAWER_ID);
     const triggerBtn = document.querySelector(`[${RIGHT_BTN_ATTR}="1"]`);
@@ -1338,6 +1633,17 @@
           ${q?.weekly ? `<div><div class="kv"><span>${esc(tr('ovWeeklyWindow'))}</span><strong>${esc(tr('hudLeft', { rem: q.weekly.remainingPercent }))}</strong></div><div class="track"><div class="fill" style="width:${q.weekly.usedPercent}%"></div></div></div>` : ''}
           ${!q?.fiveHour && !q?.weekly ? `<div class="muted">${esc(tr('rdNoQuota'))}</div>` : ''}
         </div>
+        ${(() => {
+          const sharp = state?.sharpness;
+          const latest = sharp?.latest;
+          const isRun = Boolean(sharpnessRunning || sharp?.running);
+          const col = latest?.color || '#64748b';
+          return `<div class="card">
+            <div class="card-hd"><span>${esc(tr('sharpTitle'))}</span><span class="muted" style="color:${esc(col)};font-weight:600;">${latest ? `Lv.${latest.level} · ${latest.score}` : '--'}</span></div>
+            <div class="muted">${esc(latest ? `${tr(`sharpLv${latest.level}`)} · ${latest.passedCount}/${latest.totalCount}` : tr('sharpUntested'))}</div>
+            <button class="full-btn" id="pt-rd-sharp-run" ${isRun ? 'disabled' : ''}>${sharpSvg(col, 13)}<span>${esc(isRun ? tr('sharpRunning') : tr('sharpRunBtn'))}</span></button>
+          </div>`;
+        })()}
         <div class="card">
           <div class="card-hd"><span>${esc(tr('rdRecentTools'))}</span><span class="muted">${sess?.recentTools?.length || 0}</span></div>
           ${recentTools.length ? `<div class="trail">${recentTools.map(tc => `<div class="t-row"><span class="t-dot ${esc(tc.status)}"></span><span class="t-name">${esc(tc.name)}</span><span class="muted">${esc(tc.status)}</span></div>`).join('')}</div>` : `<div class="muted">${esc(tr('rdNoTools'))}</div>`}
@@ -1354,6 +1660,7 @@
       if (nextPanel) nextPanel.scrollTop = prevPanelScrollTop;
     }
     host.shadowRoot.getElementById('pt-rd-close')?.addEventListener('click', () => { rightDrawerOpen = false; renderRightDrawer(); });
+    host.shadowRoot.getElementById('pt-rd-sharp-run')?.addEventListener('click', () => { void triggerSharpnessProbe(sess?.model || ''); });
     host.shadowRoot.getElementById('pt-rd-full')?.addEventListener('click', () => { rightDrawerOpen = false; renderRightDrawer(); void toggleWorkspace(true); });
   }
 
@@ -1581,6 +1888,12 @@
       filterAnomaly,
       exportModalOpen,
       syncSummary,
+      sharpness: state?.sharpness,
+      sharpnessRunning,
+      sharpnessModel,
+      sharpnessError,
+      onSharpnessModelChange: m => { sharpnessModel = m || ''; },
+      onRunSharpnessProbe: async m => { await triggerSharpnessProbe(m || sharpnessModel || ''); },
       rpc,
       onClose: () => { stopReplayTimer(); void toggleWorkspace(false); },
       onOpenCmdk: () => { openCommandPalette(); },
@@ -1785,6 +2098,7 @@
       { id: 'act-zen', group: tr('cmdkGrpQuick'), label: s.zenMode ? tr('cmdkZenOff') : tr('cmdkZenOn'), hint: '⌘⇧Z', run: async () => { await rpc('updateSettings', { zenMode: !s.zenMode }); state = await rpc('getState', { threadId: lastActiveThreadId }); renderAllAnchors(); } },
       { id: 'act-drawer', group: tr('cmdkGrpQuick'), label: rightDrawerOpen ? tr('cmdkDrawerClose') : tr('cmdkDrawerOpen'), hint: 'Drawer', run: () => { if (workspaceOpen) void toggleWorkspace(false); rightDrawerOpen = !rightDrawerOpen; renderRightDrawer(); } },
       { id: 'act-sound', group: tr('cmdkGrpQuick'), label: tr('cmdkSound'), hint: s.soundPreset || 'chime', run: () => playChime(s.soundPreset) },
+      { id: 'act-sharpness', group: tr('cmdkGrpQuick'), label: tr('cmdkRunSharpness'), hint: 'IQ', run: () => { activeTab = 'overview'; void toggleWorkspace(true); void triggerSharpnessProbe(state?.activeSession?.model || ''); } },
       { id: 'act-standup', group: tr('cmdkGrpQuick'), label: tr('cmdkStandup'), hint: 'Worklog', run: async () => { worklogRange = 'today'; worklogFormat = 'markdown'; const wl = await rpc('getWorklog', { range: 'today', format: 'markdown' }); if (wl?.text) await navigator.clipboard.writeText(wl.text).catch(() => {}); activeTab = 'insights'; insightsSubTab = 'worklog'; cachedWorklog = wl; void toggleWorkspace(true); } },
       ...(state?.prompts || []).slice(0, 12).map(p => ({
         id: `pr-${p.id}`,
@@ -2007,6 +2321,7 @@
       mountComposerPerimeter();
       mountPixelMascots();
       mountRightOverviewTrigger();
+      mountUpdatePill();
       mountOutlineRail();
       syncFallbackPill(hasNav, hasComposer);
       if (workspaceOpen) {
@@ -2050,6 +2365,7 @@
       node.closest(`[${NAV_ATTR}]`) || node.closest(`[${MONITOR_ATTR}]`) ||
       node.closest(`[${COMPOSER_ATTR}]`) || node.closest(`[${MASCOT_ATTR}]`) ||
       node.closest(`[${HALO_ATTR}]`) || node.closest(`[${RIGHT_BTN_ATTR}]`) ||
+      node.closest(`[${UPDATE_PILL_ATTR}]`) ||
       node.closest(`#${WORKSPACE_ID}`) || node.closest(`#${POPOVER_ID}`) ||
       node.closest(`#${RIGHT_DRAWER_ID}`) || node.closest(`#${CMDK_ID}`) ||
       node.closest(`#${OUTLINE_ID}`) || node.closest(`#${ZEN_EXIT_ID}`) ||
@@ -2130,6 +2446,7 @@
     disposed = true;
     stopReplayTimer();
     if (observeTimer) clearTimeout(observeTimer);
+    if (updatePillResetTimer) clearTimeout(updatePillResetTimer);
     observer.disconnect();
     if (boundAsideEl && boundAsideClickHandler) {
       boundAsideEl.removeEventListener('click', boundAsideClickHandler, true);
@@ -2159,7 +2476,7 @@
     document.documentElement.removeAttribute('data-pt-zen');
     document.documentElement.removeAttribute('data-pt-theme');
     clearMainFrameAttrs();
-    document.querySelectorAll(`[${NAV_ATTR}],[${MONITOR_ATTR}],[${COMPOSER_ATTR}],[${MASCOT_ATTR}],[${HALO_ATTR}],[${RIGHT_BTN_ATTR}],[data-pt-date-badge="1"]`).forEach(el => el.remove());
+    document.querySelectorAll(`[${NAV_ATTR}],[${MONITOR_ATTR}],[${COMPOSER_ATTR}],[${MASCOT_ATTR}],[${HALO_ATTR}],[${RIGHT_BTN_ATTR}],[${UPDATE_PILL_ATTR}],[data-pt-date-badge="1"]`).forEach(el => el.remove());
     document.getElementById(POPOVER_ID)?.remove();
     document.getElementById(WORKSPACE_ID)?.remove();
     document.getElementById(RIGHT_DRAWER_ID)?.remove();

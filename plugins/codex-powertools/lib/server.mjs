@@ -224,6 +224,7 @@ export async function startPowertoolsServer({
   promptStore,
   notifier,
   analyticsCache,
+  sharpnessProbe = null,
   port: portOverride,
   version = '0.4.0'
 }) {
@@ -279,6 +280,7 @@ export async function startPowertoolsServer({
           quota: quotaData.quota,
           fxRates: fxStore.getRates(),
           live: liveState.snapshot(),
+          sharpness: sharpnessProbe?.getSummary?.() || null,
           settings: sanitizeSettingsForClient(settings),
           themes: themeStore.listThemes()
         });
@@ -312,6 +314,7 @@ export async function startPowertoolsServer({
           ...overview,
           quota: quotaData.quota,
           quotaHistory: quotaData.history,
+          sharpness: sharpnessProbe?.getSummary?.() || null,
           fxRates: fxStore.getRates(),
           settings: sanitizeSettingsForClient(settings)
         });
@@ -731,6 +734,23 @@ export async function startPowertoolsServer({
       }
       if (req.method === 'POST' && pathname === '/api/notify/test') {
         sendJson(res, 200, await (notifier?.testNotification?.() || Promise.resolve({ ok: false })));
+        return;
+      }
+      if (req.method === 'GET' && pathname === '/api/sharpness') {
+        sendJson(res, 200, {
+          ok: true,
+          ...(sharpnessProbe?.getSummary?.() || { latest: null, history: [], running: false, avgScore7d: null, deltaFromAvg: null, totalRuns: 0 })
+        });
+        return;
+      }
+      if (req.method === 'POST' && pathname === '/api/sharpness/probe') {
+        const body = await readJsonBody(req);
+        if (!sharpnessProbe) {
+          sendJson(res, 503, { ok: false, error: 'Sharpness probe unavailable' });
+          return;
+        }
+        const model = typeof body?.model === 'string' ? body.model : '';
+        sendJson(res, 200, await sharpnessProbe.runProbe({ model }));
         return;
       }
 

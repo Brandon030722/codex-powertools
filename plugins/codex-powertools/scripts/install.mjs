@@ -2,11 +2,12 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readJsonSafe } from '../lib/atomic-fs.mjs';
+import { atomicWriteJson, readJsonSafe } from '../lib/atomic-fs.mjs';
 import { inspectHooksStatus, installHooksFile } from '../lib/hooks-manager.mjs';
 import { createMacLauncher } from '../lib/mac-launcher.mjs';
-import { installLaunchAgent, removeLaunchAgent } from '../lib/mac-lifecycle.mjs';
+import { installLaunchAgent, relaunchCodexWithCdp, removeLaunchAgent } from '../lib/mac-lifecycle.mjs';
 import { getCodexPaths } from '../lib/paths.mjs';
+import { createSettingsStore } from '../lib/settings.mjs';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_DIR = resolve(SCRIPT_DIR, '..');
@@ -79,6 +80,8 @@ async function main() {
   const args = new Set(process.argv.slice(2));
   const skipHooks = args.has('--no-hooks');
   const refreshHooksIfInstalled = args.has('--refresh-hooks-if-installed');
+  const replaceMarketplace = args.has('--replace-marketplace');
+  const relaunchCodex = args.has('--relaunch-codex');
   const skipAutostart = args.has('--no-autostart');
   const withAutostart = args.has('--autostart') || (process.platform === 'darwin' && !skipAutostart);
   const withLauncher = args.has('--launcher');
@@ -96,6 +99,9 @@ async function main() {
   await stopDaemon(paths);
 
   console.log(`[1/4] Registering local marketplace from ${REPO_ROOT} ...`);
+  if (replaceMarketplace) {
+    runCodex(paths.codexBinary, ['plugin', 'marketplace', 'remove', 'codex-powertools']);
+  }
   const mktRes = runCodex(paths.codexBinary, ['plugin', 'marketplace', 'add', REPO_ROOT]);
   if (!mktRes.ok && !/already/i.test(mktRes.stderr + mktRes.stdout)) {
     console.warn('  marketplace add output:', mktRes.stderr || mktRes.stdout);
@@ -149,6 +155,24 @@ async function main() {
 
   console.log('[4/4] Starting Codex Powertools background daemon ...');
   const daemonInfo = await restartDaemon(daemonScriptPath, { launchAgentActive });
+
+  if (relaunchCodex) {
+    const statePath = join(paths.dataDir, 'update-state.json');
+    atomicWriteJson(statePath, {
+      status: 'completed',
+      currentVersion: ver,
+      lastCheck: null,
+      error: '',
+      updatedAt: Date.now()
+    }, { mode: 0o600 });
+    if (process.platform === 'darwin') {
+      const settings = createSettingsStore(paths.settingsFile).get();
+      console.log('  Relaunching Codex Desktop with CDP ...');
+      const rel = await relaunchCodexWithCdp({ settings });
+      console.log('  Relaunch result:', rel.ok ? 'OK' : (rel.reason || 'failed'));
+    }
+  }
+
   console.log('');
   console.log(`Codex Powertools v${ver} installed successfully!`);
   if (daemonInfo.origin) {

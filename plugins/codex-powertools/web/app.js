@@ -116,6 +116,73 @@ function renderOverview() {
 
   $('window-tag').textContent = ov.window?.range || 'weeklyQuota';
 
+  const sharpEl = $('sharpness-hero-card');
+  if (sharpEl) {
+    if (settings.overviewSharpnessCard === false) {
+      sharpEl.hidden = true;
+    } else {
+      sharpEl.hidden = false;
+      const sharp = ov.sharpness || state.status?.sharpness || { latest: null, running: false, avgScore7d: null, deltaFromAvg: null };
+      const latest = sharp.latest || null;
+      const col = latest?.color || '#64748b';
+      const checkName = key => ({
+        logic: tr('sharpCheckLogic'),
+        code_trace: tr('sharpCheckCode'),
+        state_math: tr('sharpCheckMath'),
+        constraint: tr('sharpCheckRules'),
+        needle: tr('sharpCheckNeedle')
+      }[key] || key);
+      const isRun = Boolean(sharp.running || state.sharpnessRunning);
+      sharpEl.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div style="min-width:64px;height:52px;padding:0 10px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;color:${escapeHtml(col)};border:1px solid ${escapeHtml(col)}66;background:${escapeHtml(col)}18;">
+              <span style="font-size:12px;line-height:1.1;">${latest ? `Lv.${latest.level}` : 'IQ'}</span>
+              <span style="font-size:17px;line-height:1.15;">${latest ? latest.score : '--'}</span>
+            </div>
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <strong>${escapeHtml(tr('sharpTitle'))}</strong>
+                <span class="tag" style="color:${escapeHtml(col)};">${escapeHtml(latest ? tr(`sharpLv${latest.level}`) : tr('sharpUntested'))}</span>
+              </div>
+              <div class="muted" style="margin-top:3px;">${escapeHtml(latest
+                ? `${tr('sharpMetaLine', { model: latest.model || 'default', passed: latest.passedCount, total: latest.totalCount, sec: ((latest.durationMs || 0) / 1000).toFixed(1) })}${sharp.avgScore7d != null ? ` · ${tr('sharpAvgDelta', { avg: sharp.avgScore7d, delta: `${(sharp.deltaFromAvg ?? 0) >= 0 ? '+' : ''}${sharp.deltaFromAvg ?? 0}` })}` : ''}`
+                : tr('sharpUntestedHint'))}</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            ${(latest?.checks || []).map(c => `<span class="tag" style="color:${c.passed ? '#10b981' : '#ef4444'};" title="${escapeHtml(tr('sharpExpectedTip', { exp: c.expected, act: c.actual }))}">${c.passed ? '✓' : '✕'} ${escapeHtml(checkName(c.key))}</span>`).join('')}
+            <button class="btn btn-primary btn-sm" id="web-sharp-run" ${isRun ? 'disabled' : ''}>${escapeHtml(isRun ? tr('sharpRunning') : tr('sharpRunBtn'))}</button>
+          </div>
+        </div>
+        ${state.sharpnessError ? `<div class="muted" style="color:#ef4444;margin-top:6px;">${escapeHtml(tr('sharpErrPrefix', { err: state.sharpnessError }))}</div>` : ''}
+      `;
+      const runBtn = $('web-sharp-run');
+      if (runBtn) {
+        runBtn.onclick = async () => {
+          state.sharpnessRunning = true;
+          state.sharpnessError = '';
+          renderOverview();
+          try {
+            const res = await fetch('/api/sharpness/probe', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({})
+            });
+            const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+            if (data.summary && state.overview) state.overview.sharpness = data.summary;
+            if (!data.ok) state.sharpnessError = data.error || 'Probe failed';
+          } catch (err) {
+            state.sharpnessError = err?.message || String(err);
+          } finally {
+            state.sharpnessRunning = false;
+            renderOverview();
+          }
+        };
+      }
+    }
+  }
+
   const syncSelect = (el, list, allLabel) => {
     const prev = el.value || 'all';
     el.innerHTML = `<option value="all">${escapeHtml(allLabel)}</option>` +

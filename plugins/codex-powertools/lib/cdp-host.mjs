@@ -208,6 +208,7 @@ export function createCdpHost({
   promptStore,
   notifier,
   analyticsCache,
+  sharpnessProbe = null,
   getServerOrigin,
   version = '0.4.0'
 }) {
@@ -393,6 +394,7 @@ export function createCdpHost({
       quotaForecast,
       live,
       activeSession,
+      sharpness: sharpnessProbe?.getSummary?.() || null,
       threadDates
     };
   }
@@ -447,6 +449,16 @@ export function createCdpHost({
       }
       case 'refreshQuota':
         return await quotaTracker.readQuota({ force: true });
+      case 'getSharpness':
+        return sharpnessProbe?.getSummary?.() || { latest: null, history: [], running: false, avgScore7d: null, deltaFromAvg: null, totalRuns: 0 };
+      case 'runSharpnessProbe': {
+        if (!sharpnessProbe) return { ok: false, error: 'Sharpness probe unavailable' };
+        const res = await sharpnessProbe.runProbe({
+          model: typeof params.model === 'string' ? params.model : ''
+        });
+        void pushAll();
+        return res;
+      }
       case 'listSessions': {
         const limit = Math.max(1, Math.min(200, Number(params.limit) || 60));
         const includeArchived = params.archived !== false && params.archived !== '0';
@@ -557,10 +569,16 @@ export function createCdpHost({
       case 'testProxy':
         return await testProxyConnectivity(params.proxyUrl || '');
       // Lifecycle & Updates
-      case 'checkUpdate':
-        return await updater.checkForUpdates(params);
-      case 'applyUpdate':
-        return await updater.applyUpdate(params);
+      case 'checkUpdate': {
+        const res = await updater.checkForUpdates(params);
+        void pushAll();
+        return res;
+      }
+      case 'applyUpdate': {
+        const res = await updater.applyUpdate(params);
+        void pushAll();
+        return res;
+      }
       case 'getUpdateStatus':
         return updater.getUpdateStatus(version);
       case 'retryCompat':
@@ -1012,6 +1030,12 @@ export function createCdpHost({
       void pushAll();
     },
     notifySettingsUpdated() {
+      void pushAll();
+    },
+    notifySharpnessUpdated() {
+      void pushAll();
+    },
+    notifyUpdateStatusChanged() {
       void pushAll();
     },
     triggerPoll() {

@@ -87,6 +87,7 @@ export function getCodexPaths(opts = {}) {
     settingsFile: join(dataDir, 'settings.json'),
     promptsFile: join(dataDir, 'prompts.json'),
     quotaHistoryFile: join(dataDir, 'quota-history.json'),
+    sharpnessHistoryFile: join(dataDir, 'sharpness-history.json'),
     fxCacheFile: join(dataDir, 'fx-cache.json'),
     runtimeFile: join(dataDir, 'runtime.json'),
     devToolsPortFile: resolveDevToolsPortFile(opts),

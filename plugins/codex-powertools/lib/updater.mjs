@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { atomicWriteJson, readJsonSafe } from './atomic-fs.mjs';
@@ -140,7 +140,109 @@ export function readProjectMeta(pluginRoot) {
   };
 }
 
-export function createUpdater({ paths, settingsStore, fetchImpl = fetch } = {}) {
+export async function fetchSafeHttps(url, { fetchImpl = fetch, headers, timeoutMs = 8000, maxRedirects = 5 } = {}) {
+  let cur = String(url || '').trim();
+  if (!isSafeHttpsUpdateUrl(cur)) {
+    throw new Error('URL must be a public HTTPS URL');
+  }
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const res = await fetchImpl(cur, {
+      ...(headers ? { headers } : {}),
+      redirect: 'manual',
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    const status = Number(res?.status || 0);
+    if (status >= 300 && status < 400) {
+      const location = res.headers?.get?.('location');
+      if (!location) throw new Error(`Redirect HTTP ${status} missing Location header`);
+      if (hop >= maxRedirects) throw new Error('Too many redirects');
+      const next = new URL(location, cur).toString();
+      if (!isSafeHttpsUpdateUrl(next)) throw new Error('Redirect target must be a public HTTPS URL');
+      cur = next;
+      continue;
+    }
+    return res;
+  }
+  throw new Error('Too many redirects');
+}
+
+export function validateTarEntries(entries) {
+  const list = (Array.isArray(entries) ? entries : [])
+    .map(e => String(e || '').trim())
+    .filter(Boolean);
+  if (!list.length) return { ok: false, error: 'Archive is empty' };
+  for (const entry of list) {
+    if (entry.includes('\0')) return { ok: false, error: 'Archive contains null byte in path' };
+    if (entry.startsWith('/') || entry.startsWith('\\') || /^[A-Za-z]:/.test(entry)) {
+      return { ok: false, error: `Unsafe absolute path in archive: ${entry}` };
+    }
+    if (entry.includes('\\')) {
+      return { ok: false, error: `Unsafe backslash path in archive: ${entry}` };
+    }
+    const parts = entry.split('/');
+    if (parts.some(p => p === '..')) {
+      return { ok: false, error: `Unsafe parent traversal in archive: ${entry}` };
+    }
+  }
+  return { ok: true, entries: list };
+}
+
+async function extractSafeTarGz(archivePath, destDir) {
+  const { stdout: listOut } = await execFileAsync('tar', ['-tzf', archivePath], {
+    maxBuffer: 10 * 1024 * 1024,
+    timeout: 20_000
+  });
+  const check = validateTarEntries(listOut.split(/\r?\n/));
+  if (!check.ok) throw new Error(check.error);
+
+  const { stdout: verbOut } = await execFileAsync('tar', ['-tvzf', archivePath], {
+    maxBuffer: 10 * 1024 * 1024,
+    timeout: 20_000
+  });
+  for (const line of verbOut.split(/\r?\n/)) {
+    if (/^[lh]/.test(line.trim())) {
+      throw new Error('Archive contains disallowed link entry');
+    }
+  }
+
+  rmSync(destDir, { recursive: true, force: true });
+  mkdirSync(destDir, { recursive: true, mode: 0o700 });
+  await execFileAsync('tar', ['-xzf', archivePath, '-C', destDir, '--no-same-owner'], {
+    timeout: 30_000
+  });
+
+  const direct = join(destDir, 'plugins', 'codex-powertools', 'scripts', 'install.mjs');
+  if (existsSync(direct)) return destDir;
+
+  const topDirs = readdirSync(destDir, { withFileTypes: true }).filter(d => d.isDirectory());
+  if (topDirs.length === 1) {
+    const nested = join(destDir, topDirs[0].name);
+    if (existsSync(join(nested, 'plugins', 'codex-powertools', 'scripts', 'install.mjs'))) {
+      return nested;
+    }
+  }
+  throw new Error('Extracted archive missing plugins/codex-powertools/scripts/install.mjs');
+}
+
+function pruneOldReleases(releasesDir, keep = 2) {
+  try {
+    if (!existsSync(releasesDir)) return;
+    const entries = readdirSync(releasesDir, { withFileTypes: true })
+      .filter(d => d.isDirectory())
+      .map(d => {
+        const full = join(releasesDir, d.name);
+        let mtimeMs = 0;
+        try { mtimeMs = statSync(full).mtimeMs; } catch {}
+        return { full, mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+    for (const old of entries.slice(keep)) {
+      rmSync(old.full, { recursive: true, force: true });
+    }
+  } catch {}
+}
+
+export function createUpdater({ paths, settingsStore, fetchImpl = fetch, spawnFn = spawn, onChange = null } = {}) {
   const statePath = join(paths.dataDir, 'update-state.json');
   let applyInFlight = false;
 
@@ -156,6 +258,7 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch } = {}) 
   function saveState(patch) {
     const next = { ...getUpdateStatus(), ...patch, updatedAt: Date.now() };
     atomicWriteJson(statePath, next, { mode: 0o600 });
+    try { onChange?.(next); } catch {}
     return next;
   }
 
@@ -172,7 +275,7 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch } = {}) 
         return { ok: false, mode: 'manifest', currentVersion, channel: activeChannel, error: '更新清单地址必须为公网 HTTPS URL' };
       }
       try {
-        const res = await fetchImpl(manifestUrl, { redirect: 'error', signal: AbortSignal.timeout(8000) });
+        const res = await fetchSafeHttps(manifestUrl, { fetchImpl, timeoutMs: 8000 });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const payload = await res.json();
         const list = Array.isArray(payload?.releases) ? payload.releases : [payload];
@@ -200,9 +303,10 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch } = {}) 
     const gh = parseGithubRepo(meta.githubUrl);
     if (gh) {
       try {
-        const res = await fetchImpl(`https://api.github.com/repos/${gh.owner}/${gh.repo}/releases?per_page=10`, {
+        const res = await fetchSafeHttps(`https://api.github.com/repos/${gh.owner}/${gh.repo}/releases?per_page=10`, {
+          fetchImpl,
           headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'codex-powertools' },
-          signal: AbortSignal.timeout(8000)
+          timeoutMs: 8000
         });
         if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
         const releases = await res.json();
@@ -230,7 +334,7 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch } = {}) 
         let candidateSha = candidate?.sha256 || '';
         if (candidate && !candidateSha && candidate.sha256Url && isSafeHttpsUpdateUrl(candidate.sha256Url)) {
           try {
-            const shaRes = await fetchImpl(candidate.sha256Url, { redirect: 'error', signal: AbortSignal.timeout(8000) });
+            const shaRes = await fetchSafeHttps(candidate.sha256Url, { fetchImpl, timeoutMs: 8000 });
             if (shaRes.ok) {
               const shaText = (await shaRes.text()).slice(0, 64 * 1024);
               const lines = shaText.split(/\r?\n/);
@@ -291,22 +395,32 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch } = {}) 
     return result;
   }
 
-  async function applyUpdate({ downloadUrl = '', expectedSha256 = '' } = {}) {
+  async function applyUpdate({ downloadUrl = '', expectedSha256 = '', autoRelaunch = false } = {}) {
     if (applyInFlight) {
       return { status: 'busy', error: '更新任务正在进行中，请稍候' };
     }
     applyInFlight = true;
     try {
       const meta = readProjectMeta(paths.pluginRoot);
-      const repoRoot = meta.repoRoot && existsSync(meta.repoRoot) ? meta.repoRoot : resolve(paths.pluginRoot, '..', '..');
+      const lastCheck = getUpdateStatus(meta.version).lastCheck;
+      let targetUrl = String(downloadUrl || '').trim();
+      let targetSha = String(expectedSha256 || '').trim().toLowerCase();
+      if (!targetUrl && lastCheck?.updateAvailable && lastCheck.downloadUrl) {
+        targetUrl = String(lastCheck.downloadUrl).trim();
+        if (!targetSha && lastCheck.sha256) {
+          targetSha = String(lastCheck.sha256).trim().toLowerCase();
+        }
+      }
 
-      // Remote download requires HTTPS public URL, size limit, and mandatory 64-hex SHA-256 checksum
-      if (downloadUrl) {
-        if (!isSafeHttpsUpdateUrl(downloadUrl)) {
+      let installRoot = meta.repoRoot && existsSync(meta.repoRoot) ? meta.repoRoot : resolve(paths.pluginRoot, '..', '..');
+      let isRemoteRelease = false;
+
+      // Remote download requires HTTPS public URL, size limit, mandatory 64-hex SHA-256 checksum, and safe tar extraction
+      if (targetUrl) {
+        if (!isSafeHttpsUpdateUrl(targetUrl)) {
           return saveState({ status: 'failed', error: '更新包下载地址必须为公网 HTTPS URL' });
         }
-        const cleanSha = String(expectedSha256 || '').trim().toLowerCase();
-        if (!SHA256_RE.test(cleanSha)) {
+        if (!SHA256_RE.test(targetSha)) {
           return saveState({ status: 'failed', error: '远程更新包必须提供有效的 64 位 SHA-256 校验值' });
         }
         saveState({ status: 'downloading', error: '' });
@@ -314,39 +428,58 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch } = {}) 
         rmSync(stageDir, { recursive: true, force: true });
         mkdirSync(stageDir, { recursive: true, mode: 0o700 });
         try {
-          const res = await fetchImpl(downloadUrl, { redirect: 'error', signal: AbortSignal.timeout(30000) });
+          const res = await fetchSafeHttps(targetUrl, {
+            fetchImpl,
+            headers: { 'User-Agent': 'codex-powertools' },
+            timeoutMs: 30_000
+          });
           if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
           const buf = await readBoundedResponseBuffer(res, MAX_UPDATE_BYTES);
           saveState({ status: 'verifying' });
           const actual = createHash('sha256').update(buf).digest('hex').toLowerCase();
-          if (actual !== cleanSha) {
-            throw new Error(`SHA-256 mismatch (expected ${cleanSha.slice(0, 12)}, got ${actual.slice(0, 12)})`);
+          if (actual !== targetSha) {
+            throw new Error(`SHA-256 mismatch (expected ${targetSha.slice(0, 12)}, got ${actual.slice(0, 12)})`);
           }
           const archivePath = join(stageDir, 'bundle.tar.gz');
-          const { writeFileSync } = await import('node:fs');
           writeFileSync(archivePath, buf);
-          saveState({ status: 'staged', archivePath });
+
+          const releasesDir = join(paths.dataDir, 'releases');
+          mkdirSync(releasesDir, { recursive: true, mode: 0o700 });
+          const rawVer = String(lastCheck?.latestVersion || 'remote').replace(/[^0-9A-Za-z._-]/g, '_');
+          const safeVer = `${rawVer && rawVer !== '.' && rawVer !== '..' ? rawVer : 'remote'}-${Date.now()}`;
+          const extractDir = join(releasesDir, safeVer);
+          installRoot = await extractSafeTarGz(archivePath, extractDir);
+          isRemoteRelease = true;
+          rmSync(stageDir, { recursive: true, force: true });
+          pruneOldReleases(releasesDir, 2);
+          saveState({ status: 'staged', archivePath: '', extractDir });
         } catch (err) {
           rmSync(stageDir, { recursive: true, force: true });
           return saveState({ status: 'rolled-back', error: err?.message || String(err) });
         }
       }
 
-      // Re-sync local plugin into Codex plugin cache via install.mjs (refreshing existing hooks cleanly)
-      const installer = join(repoRoot, 'plugins', 'codex-powertools', 'scripts', 'install.mjs');
+      // Run installer from extracted release (or local repo)
+      const installer = join(installRoot, 'plugins', 'codex-powertools', 'scripts', 'install.mjs');
       if (!existsSync(installer)) {
         return saveState({ status: 'failed', error: `Installer not found: ${installer}` });
       }
       try {
-        saveState({ status: 'installing', error: '' });
-        const { spawn } = await import('node:child_process');
-        const child = spawn(process.execPath, [installer, '--refresh-hooks-if-installed'], {
+        const nextStatus = autoRelaunch ? 'relaunching' : 'installing';
+        saveState({ status: nextStatus, error: '' });
+        const installerArgs = [
+          installer,
+          '--refresh-hooks-if-installed',
+          ...(isRemoteRelease ? ['--replace-marketplace'] : []),
+          ...(autoRelaunch ? ['--relaunch-codex'] : [])
+        ];
+        const child = spawnFn(process.execPath, installerArgs, {
           detached: true,
           stdio: 'ignore',
           windowsHide: true
         });
-        child.unref();
-        return saveState({ status: 'completed', error: '' });
+        child?.unref?.();
+        return saveState({ status: autoRelaunch ? 'relaunching' : 'completed', error: '' });
       } catch (err) {
         return saveState({ status: 'rolled-back', error: err?.message || String(err) });
       }

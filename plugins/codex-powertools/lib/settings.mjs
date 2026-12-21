@@ -60,6 +60,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   composerIndicatorTone: 'semantic',
   composerQuotaMode: 'dual',
   composerGitPill: true,
+  composerSharpnessPill: true,
+  overviewSharpnessCard: true,
   pasteCollapseWarning: false,
   customPricing: {},
 
@@ -117,6 +119,7 @@ export function sanitizeSettingsPatch(patch) {
     'composerQuotaHalo', 'sidebarRunningGlow', 'sidebarMonitorGroup', 'sidebarDatePrefix',
     'hooksUnreadBadge', 'rightOverviewPanel', 'soundAlerts', 'desktopNotifications',
     'conversationOutline', 'zenMode', 'composerTelemetry', 'composerGitPill',
+    'composerSharpnessPill', 'overviewSharpnessCard',
     'pasteCollapseWarning', 'proxyEnabled', 'proxyForceHttp1', 'cdpEnabled', 'macAutoRelaunch',
     'autoCheckUpdates', 'syncEnabled', 'webdavEnabled', 'betaThinkingTranslate',
     'betaPromptEnhance', 'externalWorkerEnabled'

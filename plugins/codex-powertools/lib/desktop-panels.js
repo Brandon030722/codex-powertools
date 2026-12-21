@@ -348,6 +348,31 @@
       }
       .pt-bar-row { display: grid; grid-template-columns: 140px minmax(0, 1fr) 74px; gap: 10px; align-items: center; font-size: 12.5px; padding: 4px 0; }
       .pt-bar-track { height: 7px; border-radius: 9999px; background: var(--sec); overflow: hidden; }
+      .pt-sharp-card {
+        display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+        padding: 15px 17px; border-radius: 12px; border: 1px solid var(--border);
+        background: var(--card);
+        box-shadow: 0 2px 10px rgba(0,0,0,0.03);
+      }
+      .pt-sharp-left { display: flex; align-items: center; gap: 14px; min-width: 220px; }
+      .pt-sharp-badge {
+        min-width: 68px; height: 56px; padding: 0 10px; border-radius: 11px;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        font-weight: 700; font-variant-numeric: tabular-nums; flex: none;
+        border: 1px solid currentColor;
+      }
+      .pt-sharp-lv { font-size: 13px; line-height: 1.1; }
+      .pt-sharp-sc { font-size: 18px; line-height: 1.15; margin-top: 2px; }
+      .pt-sharp-mid { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 7px; }
+      .pt-sharp-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+      .pt-sharp-pill {
+        display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px;
+        border-radius: 9999px; font-size: 11px; border: 1px solid var(--border);
+        background: var(--sec); color: var(--muted); font-variant-numeric: tabular-nums;
+      }
+      .pt-sharp-pill.pass { color: var(--success); border-color: color-mix(in srgb, var(--success) 32%, transparent); background: color-mix(in srgb, var(--success) 10%, var(--card)); }
+      .pt-sharp-pill.fail { color: var(--err); border-color: color-mix(in srgb, var(--err) 32%, transparent); background: color-mix(in srgb, var(--err) 10%, var(--card)); }
+      .pt-sharp-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
       .pt-bar-fill { height: 100%; border-radius: inherit; background: var(--primary); }
       .pt-grade {
         width: 54px; height: 54px; border-radius: 14px; display: grid; place-items: center;
@@ -514,6 +539,8 @@
           ${row('tone', L('setToneTitle'), L('setToneDesc'), sel('composerIndicatorTone', [['semantic', L('toneSemantic')], ['muted', L('toneMuted')]], s.composerIndicatorTone), 'indicator tone')}
           ${row('qmode', L('setQuotaModeTitle'), L('setQuotaModeDesc'), sel('composerQuotaMode', [['dual', L('qmodeDual')], ['weekly', L('qmodeWeekly')], ['5h', L('qmode5h')], ['auto', L('qmodeAuto')]], s.composerQuotaMode), 'quota mode')}
           ${row('git', L('setGitPillTitle'), L('setGitPillDesc'), chk('composerGitPill', s.composerGitPill !== false), 'git branch pill')}
+          ${row('sharp-card', L('setSharpCardTitle'), L('setSharpCardDesc'), chk('overviewSharpnessCard', s.overviewSharpnessCard !== false), 'sharpness degradation overview card')}
+          ${row('sharp-pill', L('setSharpPillTitle'), L('setSharpPillDesc'), chk('composerSharpnessPill', s.composerSharpnessPill !== false), 'sharpness degradation composer pill')}
           ${row('cfg-io', L('setCfgIoTitle'), L('setCfgIoDesc'), `<button class="pt-btn" id="pt-export-cfg">${L('setExportCfg')}</button><button class="pt-btn danger" id="pt-reset-cfg">${L('setResetCfg')}</button>`, 'export reset config')}
         </div>
       `,
@@ -746,6 +773,64 @@
         activeChips.push(`<span class="pt-chip">${esc(L('filterModelChip', { model: filterModel }))} <button data-clear-model="1">×</button></span>`);
       }
 
+      const sharp = ctx.sharpness || state?.sharpness || { latest: null, history: [], running: false, avgScore7d: null, deltaFromAvg: null };
+      const sharpLatest = sharp.latest || null;
+      const sharpRunning = Boolean(ctx.sharpnessRunning || sharp.running);
+      const sharpLvKey = sharpLatest ? `sharpLv${sharpLatest.level}` : '';
+      const sharpColor = sharpLatest?.color || '#64748b';
+      const sharpCheckName = key => ({
+        logic: L('sharpCheckLogic'),
+        code_trace: L('sharpCheckCode'),
+        state_math: L('sharpCheckMath'),
+        constraint: L('sharpCheckRules'),
+        needle: L('sharpCheckNeedle')
+      }[key] || key);
+      const sharpModels = [...new Set([
+        state?.activeSession?.model || '',
+        ...(overview.models || []).map(m => m.name)
+      ].filter(Boolean))].slice(0, 8);
+      const sharpSelModel = ctx.sharpnessModel || '';
+      const sharpHist = Array.isArray(sharp.history) ? sharp.history : [];
+      const sharpSpark = sharpHist.length >= 2
+        ? `<svg viewBox="0 0 110 22" width="110" height="22" style="color:${esc(sharpColor)};flex:none;"><path d="${sparkPath(sharpHist.map(h => h.score || 0), 110, 22, 3)}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`
+        : '';
+      const sharpCardHtml = s.overviewSharpnessCard !== false ? `
+        <div class="pt-sharp-card" style="border-left: 3px solid ${esc(sharpColor)};">
+          <div class="pt-sharp-left">
+            <div class="pt-sharp-badge" style="color:${esc(sharpColor)};background:color-mix(in srgb, ${esc(sharpColor)} 11%, var(--card));border-color:color-mix(in srgb, ${esc(sharpColor)} 36%, transparent);">
+              <span class="pt-sharp-lv">${sharpLatest ? `Lv.${sharpLatest.level}` : 'IQ'}</span>
+              <span class="pt-sharp-sc">${sharpLatest ? sharpLatest.score : '--'}</span>
+            </div>
+            <div style="min-width:0;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:14px;font-weight:600;">${esc(L('sharpTitle'))}</span>
+                <span class="pt-tag" style="color:${esc(sharpColor)};border-color:color-mix(in srgb, ${esc(sharpColor)} 32%, transparent);background:color-mix(in srgb, ${esc(sharpColor)} 10%, var(--card));font-weight:600;">${esc(sharpLatest ? L(sharpLvKey) : L('sharpUntested'))}</span>
+              </div>
+              <div class="pt-muted" style="margin-top:3px;">${esc(sharpLatest
+                ? `${L('sharpMetaLine', { model: sharpLatest.model || 'default', passed: sharpLatest.passedCount, total: sharpLatest.totalCount, sec: ((sharpLatest.durationMs || 0) / 1000).toFixed(1) })}${sharp.avgScore7d != null ? ` · ${L('sharpAvgDelta', { avg: sharp.avgScore7d, delta: `${(sharp.deltaFromAvg ?? 0) >= 0 ? '+' : ''}${sharp.deltaFromAvg ?? 0}` })}` : ''}`
+                : L('sharpSubtitle'))}</div>
+            </div>
+          </div>
+          <div class="pt-sharp-mid">
+            ${sharpLatest?.checks?.length ? `
+              <div class="pt-sharp-pills">
+                ${sharpLatest.checks.map(c => `<span class="pt-sharp-pill ${c.passed ? 'pass' : 'fail'}" title="${esc(L('sharpExpectedTip', { exp: c.expected, act: c.actual }))}">${c.passed ? '✓' : '✕'} ${esc(sharpCheckName(c.key))}</span>`).join('')}
+                ${!sharpLatest.jsonStrict ? `<span class="pt-tag warn">${esc(L('sharpStrictJsonWarn'))}</span>` : ''}
+                ${sharpSpark}
+              </div>
+            ` : `<div class="pt-muted">${esc(L('sharpUntestedHint'))}</div>`}
+            ${ctx.sharpnessError ? `<div style="font-size:11.5px;color:var(--err);">${esc(L('sharpErrPrefix', { err: ctx.sharpnessError }))}</div>` : ''}
+          </div>
+          <div class="pt-sharp-right">
+            <select class="pt-field" id="pt-sharp-model" style="max-width:165px;" ${sharpRunning ? 'disabled' : ''}>
+              <option value="" ${sharpSelModel === '' ? 'selected' : ''}>${esc(L('sharpModelAuto'))}</option>
+              ${sharpModels.map(m => `<option value="${esc(m)}" ${sharpSelModel === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+            </select>
+            <button type="button" class="pt-btn primary" id="pt-sharp-run" ${sharpRunning ? 'disabled' : ''}>${ICONS.bolt || ''}<span>${esc(sharpRunning ? L('sharpRunning') : L('sharpRunBtn'))}</span></button>
+          </div>
+        </div>
+      ` : '';
+
       bodyHtml = `
         <div class="pt-toolbar">
           <select class="pt-field" id="pt-range">
@@ -765,6 +850,8 @@
           <button class="pt-btn" id="pt-ov-live-quota">${ICONS.refresh}<span>${esc(L('btnLiveQuota'))}</span></button>
           ${activeChips.join('')}
         </div>
+
+        ${sharpCardHtml}
 
         <div class="pt-metrics">
           <div class="pt-card pt-metric">
@@ -1645,6 +1732,13 @@
       await onStateChange();
     });
     shadow.getElementById('pt-diag-refresh')?.addEventListener('click', () => ctx.onRefreshPerf?.());
+    shadow.getElementById('pt-sharp-model')?.addEventListener('change', e => {
+      ctx.onSharpnessModelChange?.(e.target.value || '');
+    });
+    shadow.getElementById('pt-sharp-run')?.addEventListener('click', () => {
+      const m = shadow.getElementById('pt-sharp-model')?.value || '';
+      void ctx.onRunSharpnessProbe?.(m);
+    });
 
     // Insights, Swarm, Worklog, Prompt Vault, Sound & Notification bindings
     for (const b of shadow.querySelectorAll('[data-ins-sub]')) {
