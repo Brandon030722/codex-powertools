@@ -2,6 +2,18 @@
 
 All notable changes to **Codex Powertools** are documented in this file.
 
+## [0.4.4] - 2026-12-22
+
+### Added
+- **Knowledge Cutoff Ladder, Anti-Hallucination Trap & Rollback Drift Detector**:
+  - Added standalone auditable fact bank `data/knowledge-cutoff-bank.json` (`version: 2026.12.22`, `refreshRecommendedDays: 60`) containing 5 chronological web-verified tiers (`2024-Q4`–`2026-Q4`) and 3 future anti-hallucination trap questions.
+  - Extended `lib/sharpness-probe.mjs` to include offline-enforced `k1`–`k5` + `kTrap` checks in the same `--ephemeral` request, `gradeKnowledgeResponse()` (`known` / `unknown` / `wrong`), `usedTools` JSONL detection, `evaluateModelDrift()` same-model cutoff regression detection (`≥ 3` months drop), and `bankMeta` staleness tracking.
+  - Surfaced Knowledge Cutoff badge, per-era status chips, anti-hallucination status, rollback drift warning, and fact bank verification date across Overview Hero Card, Composer `IQ`/`Lv.X` pill & popover, Right Drawer, and Web Dashboard.
+
+### Localization & Testing
+- Expanded `lib/i18n-data.mjs` to **661 keys** across all 8 locales with 100% key and `{placeholder}` parity.
+- Added 4 test suites in `tests/sharpness-probe.test.mjs` covering bank integrity, offline ladder generation, anti-hallucination grading, rollback drift, and `usedTools` filtering (76/76 tests passing).
+
 ## [0.4.3] - 2026-12-22
 
 ### Added
