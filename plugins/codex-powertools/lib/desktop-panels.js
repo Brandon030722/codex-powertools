@@ -566,7 +566,7 @@
           <div class="pt-card-head">${L('setUpCardTitle')}</div>
           ${row('up-ch', L('setUpChannelTitle'), L('setUpChannelDesc'), sel('updateChannel', [['stable', L('chStable')], ['beta', L('chBeta')]], s.updateChannel), 'update channel')}
           ${row('up-auto', L('setUpAutoTitle'), L('setUpAutoDesc'), chk('autoCheckUpdates', s.autoCheckUpdates !== false), 'auto update')}
-          ${row('up-act', L('setUpActTitle'), esc(L('setUpActDesc', { ver: state?.version || '0.4.2', status: state?.updateStatus?.status || 'idle' })), `<button class="pt-btn" id="pt-check-update">${L('setCheckUpdate')}</button><button class="pt-btn primary" id="pt-apply-update">${L('setApplyUpdate')}</button>`, 'check update sync')}
+          ${row('up-act', L('setUpActTitle'), esc(L('setUpActDesc', { ver: state?.version || '0.4.3', status: state?.updateStatus?.status || 'idle' })), `<button class="pt-btn" id="pt-check-update">${L('setCheckUpdate')}</button><button class="pt-btn primary" id="pt-apply-update">${L('setApplyUpdate')}</button>`, 'check update sync')}
           <div id="pt-update-msg" class="pt-muted" style="margin-top:6px;"></div>
         </div>
         <div class="pt-card">
@@ -1592,7 +1592,7 @@
             <div class="pt-title-box">
               <div class="pt-heading-icon">${ICONS.bolt}</div>
               <h1>Codex Powertools</h1>
-              <span class="pt-tag">v${esc(state?.version || '0.4.2')}</span>
+              <span class="pt-tag">v${esc(state?.version || '0.4.3')}</span>
             </div>
             <div class="pt-toolbar">
               <div class="pt-tabs">

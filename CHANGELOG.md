@@ -2,10 +2,24 @@
 
 All notable changes to **Codex Powertools** are documented in this file.
 
-## [Unreleased]
+## [0.4.3] - 2026-12-22
+
+### Added
+- **GPT Degradation Level Probe (`Lv.0–Lv.4`)**:
+  - Added `lib/sharpness-probe.mjs` running 5 randomized deterministic checks (`logic`, `code_trace`, `state_math`, `constraint`, `needle`) through a single `codex exec --ephemeral` read-only call with strict JSON scoring (`-5` penalty if non-strict), single-flight deduplication, 60-run history, 7-day average/delta tracking, and temp file cleanup.
+  - Added prominent UI entry points: Overview hero card, Composer `IQ`/`Lv.X` pill (with adaptive narrow-width overflow handling) and detail popover, Right Drawer card, Command Palette (`⌘⇧K`) action, Web Dashboard card, Settings toggles, and `GET /api/sharpness` / `POST /api/sharpness/probe` endpoints.
+- **Auto-Update Detection & One-Click Top-Right Update Pill**:
+  - Upgraded `lib/updater.mjs` with `fetchSafeHttps` manual redirect validation (fixing GitHub Release 302 downloads to `objects.githubusercontent.com`), `validateTarEntries` safe archive extraction into `releases/<ver>-<ts>` (rejecting traversal, absolute/backslash paths, null bytes, and links), mandatory 64-hex SHA-256 verification, and `onChange` real-time push notifications.
+  - Enhanced `scripts/install.mjs` with `--replace-marketplace` and `--relaunch-codex` flags to install extracted releases cleanly, reset update state, and automatically relaunch Codex Desktop with CDP on macOS.
+  - Shortened daemon auto-check schedule (`8s` initial delay, `4h` interval) and mounted a blue rounded update pill in the top-right titlebar (localized across all 8 UI languages, hidden when up to date, click to update and restart Codex).
 
 ### Changed
 - Adopted [MIT + NO CLAUDE (MITNC-1.0)](LICENSE) for original project material and included the license in the plugin directory. Earlier MIT releases and third-party terms are unchanged.
+
+### Localization & Testing
+- Expanded `lib/i18n-data.mjs` to **651 keys** across all 8 locales with 100% key and `{placeholder}` parity.
+- Fixed 4 `tr('sharpnessRunning')` key typos in `lib/desktop-ui.js` to `tr('sharpRunning')`.
+- Added `tests/sharpness-probe.test.mjs` and expanded `tests/updater-compat.test.mjs` (72/72 tests passing).
 
 ## [0.4.2] - 2026-12-20
 
