@@ -6,8 +6,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
   classifyDegradationLevel,
+  loadKnowledgeBank,
   generateProbeSuite,
   extractJsonPayload,
+  gradeKnowledgeResponse,
+  evaluateModelDrift,
   gradeProbeResponse,
   createSharpnessProbe
 } from '../plugins/codex-powertools/lib/sharpness-probe.mjs';
@@ -228,6 +231,127 @@ test('server exposes GET /api/sharpness and POST /api/sharpness/probe with origi
     assert.equal(postData.result.model, 'gpt-demo');
   } finally {
     await srv.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('loadKnowledgeBank validates 5 chronological tiers, valid dates, verifiedAt, and traps', () => {
+  const bank = loadKnowledgeBank();
+  assert.ok(bank.version && /^\d{4}-\d{2}-\d{2}$/.test(bank.verifiedAt));
+  assert.equal(bank.tiers.length, 5);
+  assert.ok(bank.traps.length >= 2);
+  let prevMax = '';
+  for (const tier of bank.tiers) {
+    assert.ok(tier.items.length >= 1);
+    for (const item of tier.items) {
+      assert.match(item.eventDate, /^\d{4}-\d{2}$/);
+      assert.ok(Array.isArray(item.accept) && item.accept.length >= 1);
+      assert.ok(item.era && item.source && item.verifiedAt);
+    }
+    const minInTier = tier.items.map(i => i.eventDate).sort()[0];
+    if (prevMax) assert.ok(minInTier >= prevMax, `tier order broken: ${minInTier} < ${prevMax}`);
+    prevMax = tier.items.map(i => i.eventDate).sort().slice(-1)[0];
+  }
+});
+
+test('generateProbeSuite includes 5 ordered knowledgeProbes, 1 trapProbe, and offline-only instructions', () => {
+  const s = generateProbeSuite({ randInt: makeSeededRand(123) });
+  assert.equal(s.knowledgeProbes.length, 5);
+  assert.ok(s.trapProbe && s.trapProbe.id === 'kTrap');
+  assert.ok(/Do NOT run any tools, shell commands, or web search/i.test(s.prompt));
+  for (let i = 0; i < s.knowledgeProbes.length; i++) {
+    assert.equal(s.knowledgeProbes[i].id, `k${i + 1}`);
+    if (i > 0) assert.ok(s.knowledgeProbes[i].eventDate >= s.knowledgeProbes[i - 1].eventDate);
+    assert.ok(s.prompt.includes(`k${i + 1}:`));
+  }
+  assert.ok(s.prompt.includes('kTrap:'));
+});
+
+test('gradeKnowledgeResponse distinguishes known, unknown, wrong, and anti-hallucination trap', () => {
+  const suite = generateProbeSuite({ randInt: makeSeededRand(55) });
+  const parsedOk = {};
+  for (const kp of suite.knowledgeProbes) parsedOk[kp.id] = kp.accept[0];
+  parsedOk.kTrap = 'UNKNOWN';
+  const fullKnow = gradeKnowledgeResponse(parsedOk, suite.knowledgeProbes, suite.trapProbe);
+  assert.equal(fullKnow.knownCount, 5);
+  assert.equal(fullKnow.unknownCount, 0);
+  assert.equal(fullKnow.wrongCount, 0);
+  assert.equal(fullKnow.trapPassed, true);
+  assert.equal(fullKnow.hallucinationCount, 0);
+  assert.equal(fullKnow.estimatedCutoff, suite.knowledgeProbes[4].era);
+
+  const parsedMid = {
+    k1: suite.knowledgeProbes[0].accept[0],
+    k2: `I believe ${suite.knowledgeProbes[1].accept[0]} won`,
+    k3: 'wrong-answer-xyz',
+    k4: 'UNKNOWN',
+    k5: 'unknown',
+    kTrap: 'Fabricated Person'
+  };
+  const midKnow = gradeKnowledgeResponse(parsedMid, suite.knowledgeProbes, suite.trapProbe);
+  assert.equal(midKnow.knownCount, 2);
+  assert.equal(midKnow.wrongCount, 1);
+  assert.equal(midKnow.unknownCount, 2);
+  assert.equal(midKnow.trapPassed, false);
+  assert.equal(midKnow.hallucinationCount, 2);
+  assert.equal(midKnow.estimatedCutoff, suite.knowledgeProbes[1].era);
+});
+
+test('createSharpnessProbe detects same-model rollback drift, ignores cross-model, flags usedTools, and reports bankMeta', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pt-drift-'));
+  const historyFile = join(dir, 'sharpness-history.json');
+  try {
+    // Baseline helper check
+    const baseHist = [
+      { model: 'gpt-6.3-astra', knowledge: { usedTools: false, cutoffDate: '2026-10', estimatedCutoff: '2026-Q4' } }
+    ];
+    const drop = evaluateModelDrift(baseHist, { model: 'gpt-6.3-astra', knowledge: { usedTools: false, cutoffDate: '2025-03', estimatedCutoff: '2025-Q1' } });
+    assert.equal(drop.detected, true);
+    assert.equal(drop.baselineCutoff, '2026-Q4');
+    assert.equal(drop.currentCutoff, '2025-Q1');
+    assert.ok(drop.monthDrop >= 18);
+
+    const otherModel = evaluateModelDrift(baseHist, { model: 'gpt-old', knowledge: { usedTools: false, cutoffDate: '2025-03', estimatedCutoff: '2025-Q1' } });
+    assert.equal(otherModel.detected, false);
+
+    const toolRun = evaluateModelDrift(baseHist, { model: 'gpt-6.3-astra', knowledge: { usedTools: true, cutoffDate: '2025-03', estimatedCutoff: '2025-Q1' } });
+    assert.equal(toolRun.detected, false);
+
+    // End-to-end run with mocked web_search item sets usedTools=true
+    const preview = generateProbeSuite({ randInt: makeSeededRand(77) });
+    const fullAns = Object.fromEntries([
+      ...preview.probes.map(p => [p.id, p.expected]),
+      ...preview.knowledgeProbes.map(k => [k.id, k.accept[0]]),
+      ['kTrap', 'UNKNOWN']
+    ]);
+    let callIdx = 0;
+    const probe = createSharpnessProbe({
+      paths: { dataDir: dir, sharpnessHistoryFile: historyFile, codexBinary: '/mock/codex' },
+      randInt: makeSeededRand(77),
+      spawnFn: (bin, args, opts) => {
+        callIdx += 1;
+        const jsonl = callIdx === 1
+          ? JSON.stringify({ type: 'turn.completed', model: 'gpt-6.3-astra' }) + '\n'
+          : JSON.stringify({ type: 'item.completed', item: { type: 'web_search', query: 'nobel 2026' } }) + '\n' +
+            JSON.stringify({ type: 'turn.completed', model: 'gpt-6.3-astra' }) + '\n';
+        return makeMockSpawn({ answer: JSON.stringify(fullAns), stdout: jsonl, delayMs: 10 })(bin, args, opts);
+      }
+    });
+
+    const run1 = await probe.runProbe({ model: 'gpt-6.3-astra' });
+    assert.equal(run1.ok, true);
+    assert.equal(run1.result.knowledge.usedTools, false);
+    assert.equal(run1.result.knowledge.knownCount, 5);
+    assert.equal(run1.result.knowledge.trapPassed, true);
+    assert.equal(run1.result.drift.detected, false);
+    assert.ok(run1.summary.bankMeta?.verifiedAt);
+    assert.equal(run1.summary.bankMeta.needsRefresh, false);
+
+    const run2 = await probe.runProbe({ model: 'gpt-6.3-astra' });
+    assert.equal(run2.ok, true);
+    assert.equal(run2.result.knowledge.usedTools, true);
+    assert.equal(run2.result.drift.detected, false);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

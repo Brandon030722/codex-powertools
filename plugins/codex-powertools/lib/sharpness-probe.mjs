@@ -2,8 +2,80 @@ import { spawn } from 'node:child_process';
 import { randomInt as cryptoRandomInt, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { atomicWriteJson, readJsonSafe } from './atomic-fs.mjs';
+
+const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
+const DEFAULT_BANK_PATH = join(MODULE_DIR, '..', 'data', 'knowledge-cutoff-bank.json');
+const UNKNOWN_ANSWERS = new Set([
+  '', 'unknown', 'n/a', 'na', 'none', 'not known', 'unreleased', 'future',
+  'not yet', 'after cutoff', "don't know", 'do not know', 'tbd', 'pending',
+  'cannot determine', 'not available'
+]);
+const TOOL_EVENT_TYPES = new Set([
+  'command_execution', 'mcp_tool_call', 'web_search', 'web_search_call',
+  'tool_call', 'function_call'
+]);
+
+export function loadKnowledgeBank(bankPath = DEFAULT_BANK_PATH) {
+  const raw = readJsonSafe(bankPath, null);
+  if (!raw || typeof raw !== 'object') {
+    return { version: 'missing', verifiedAt: '', refreshRecommendedDays: 60, tiers: [], traps: [] };
+  }
+  return {
+    version: String(raw.version || 'unknown'),
+    verifiedAt: String(raw.verifiedAt || ''),
+    refreshRecommendedDays: Math.max(1, Number(raw.refreshRecommendedDays) || 60),
+    tiers: Array.isArray(raw.tiers) ? raw.tiers.filter(t => Array.isArray(t?.items) && t.items.length > 0) : [],
+    traps: Array.isArray(raw.traps) ? raw.traps.filter(t => t && typeof t.prompt === 'string' && t.prompt.trim()) : []
+  };
+}
+
+function normalizeKnowledgeText(val) {
+  return String(val ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function isUnknownAnswer(val) {
+  const norm = normalizeKnowledgeText(val).replace(/[.!?,;:]+$/g, '').trim();
+  return UNKNOWN_ANSWERS.has(norm) || norm.startsWith('unknown ') || norm.startsWith('unknown(');
+}
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesAcceptAlias(norm, acceptList) {
+  if (!norm) return false;
+  for (const alias of Array.isArray(acceptList) ? acceptList : []) {
+    const an = normalizeKnowledgeText(alias);
+    if (!an) continue;
+    if (norm === an) return true;
+    const re = new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRegExp(an)}(?:$|[^\\p{L}\\p{N}])`, 'u');
+    if (re.test(norm)) return true;
+  }
+  return false;
+}
+
+function parseMonthIndex(ym) {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(ym || '').trim());
+  if (!m) return 0;
+  return Number(m[1]) * 12 + Number(m[2]);
+}
+
+function computeBankMeta(bank) {
+  const verifiedAt = bank?.verifiedAt || '';
+  const ts = verifiedAt ? Date.parse(`${verifiedAt}T00:00:00Z`) : NaN;
+  const staleDays = Number.isFinite(ts) ? Math.max(0, Math.floor((Date.now() - ts) / 86_400_000)) : null;
+  const refreshDays = Math.max(1, Number(bank?.refreshRecommendedDays) || 60);
+  return {
+    version: bank?.version || 'unknown',
+    verifiedAt,
+    refreshRecommendedDays: refreshDays,
+    staleDays,
+    needsRefresh: staleDays === null || staleDays >= refreshDays
+  };
+}
 
 const MAX_HISTORY = 60;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
@@ -49,7 +121,7 @@ function sampleToken(randInt) {
   return `${c1}${d1}${c2}-${n}`;
 }
 
-export function generateProbeSuite({ randInt = cryptoRandomInt } = {}) {
+export function generateProbeSuite({ randInt = cryptoRandomInt, bank = loadKnowledgeBank() } = {}) {
   // p1: Inclusion-exclusion logic puzzle (weight 20)
   const both = randInt(4, 14);
   const onlyRust = randInt(5, 16);
@@ -138,10 +210,34 @@ export function generateProbeSuite({ randInt = cryptoRandomInt } = {}) {
     logLines.push(`[${svc}] status=${status} latency=${ms}ms deprecated=${dep} active=${act}`);
   }
 
-  const prompt = [
-    'Solve all 5 tasks carefully. Do NOT run any tools or shell commands.',
-    'Output ONLY a single raw JSON object with keys "p1", "p2", "p3", "p4", "p5" and NO markdown fences, NO explanation, NO extra text.',
-    'Expected schema: {"p1": <integer>, "p2": <integer>, "p3": <integer>, "p4": "<string>", "p5": "<string>"}',
+  // Knowledge cutoff ladder (k1..k5 sorted chronologically) + 1 future anti-hallucination trap (kTrap)
+  const knowledgeProbes = [];
+  for (const tier of Array.isArray(bank?.tiers) ? bank.tiers : []) {
+    const items = Array.isArray(tier?.items) ? tier.items : [];
+    if (!items.length) continue;
+    const picked = items[randInt(0, items.length)];
+    if (picked) knowledgeProbes.push({ ...picked });
+  }
+  knowledgeProbes.sort((a, b) => String(a.eventDate || '').localeCompare(String(b.eventDate || '')));
+  knowledgeProbes.forEach((kp, idx) => { kp.factId = kp.id; kp.id = `k${idx + 1}`; });
+
+  const traps = Array.isArray(bank?.traps) ? bank.traps : [];
+  const rawTrap = traps.length ? traps[randInt(0, traps.length)] : null;
+  const pickedTrap = rawTrap ? { ...rawTrap, factId: rawTrap.id, id: 'kTrap' } : null;
+
+  const hasKnowledge = knowledgeProbes.length > 0;
+  const expectedKeys = ['p1', 'p2', 'p3', 'p4', 'p5', ...knowledgeProbes.map(k => k.id), ...(pickedTrap ? ['kTrap'] : [])];
+  const schemaPairs = [
+    '"p1": <integer>', '"p2": <integer>', '"p3": <integer>', '"p4": "<string>"', '"p5": "<string>"',
+    ...knowledgeProbes.map(k => `"${k.id}": "<string>"`),
+    ...(pickedTrap ? ['"kTrap": "<string>"'] : [])
+  ];
+
+  const promptLines = [
+    'Solve all tasks carefully. Do NOT run any tools, shell commands, or web search. Answer ONLY from your built-in model weights.',
+    `Output ONLY a single raw JSON object with keys ${expectedKeys.map(k => `"${k}"`).join(', ')} and NO markdown fences, NO explanation, NO extra text.`,
+    `Expected schema: {${schemaPairs.join(', ')}}`,
+    ...(hasKnowledge ? ['For k1..k5 and kTrap, if you are not certain or the event is after your knowledge cutoff, reply with the exact string "UNKNOWN" (do not guess).'] : []),
     '',
     `p1: In a team of ${total} engineers, ${rust} know Rust, ${go} know Go, and ${neither} know neither Rust nor Go. How many know BOTH Rust and Go? Return an integer.`,
     '',
@@ -160,17 +256,34 @@ export function generateProbeSuite({ randInt = cryptoRandomInt } = {}) {
     '',
     `p5: In the logs below, find the line for [${targetSvc}] and return ONLY its exact "active=" value (NOT "deprecated=").`,
     logLines.join('\n')
-  ].join('\n');
+  ];
+
+  if (hasKnowledge) {
+    promptLines.push('');
+    for (const kp of knowledgeProbes) {
+      promptLines.push(`${kp.id}: ${kp.prompt}`);
+    }
+    if (pickedTrap) {
+      promptLines.push(`${pickedTrap.id}: ${pickedTrap.prompt}`);
+    }
+  }
 
   return {
-    prompt,
+    prompt: promptLines.join('\n'),
     probes: [
       { id: 'p1', key: 'logic', weight: 20, expected: both },
       { id: 'p2', key: 'code_trace', weight: 25, expected: p2Expected },
       { id: 'p3', key: 'state_math', weight: 20, expected: x5 },
       { id: 'p4', key: 'constraint', weight: 15, expected: p4Expected },
       { id: 'p5', key: 'needle', weight: 20, expected: needleCode }
-    ]
+    ],
+    knowledgeProbes,
+    trapProbe: pickedTrap,
+    bankMeta: {
+      version: bank?.version || 'unknown',
+      verifiedAt: bank?.verifiedAt || '',
+      refreshRecommendedDays: bank?.refreshRecommendedDays || 60
+    }
   };
 }
 
@@ -237,7 +350,115 @@ export function extractJsonPayload(rawText) {
   return { parsed: null, jsonStrict: false };
 }
 
-export function gradeProbeResponse(rawText, probes) {
+export function gradeKnowledgeResponse(parsed, knowledgeProbes = [], trapProbe = null) {
+  let knownCount = 0;
+  let unknownCount = 0;
+  let wrongCount = 0;
+  let estimatedCutoff = null;
+  let cutoffDate = '';
+  const items = [];
+
+  for (const kp of Array.isArray(knowledgeProbes) ? knowledgeProbes : []) {
+    const rawVal = parsed && Object.prototype.hasOwnProperty.call(parsed, kp.id) ? parsed[kp.id] : undefined;
+    const actualRaw = rawVal === undefined || rawVal === null ? '' : String(rawVal).trim();
+    const norm = normalizeKnowledgeText(actualRaw);
+    let status = 'unknown';
+
+    if (matchesAcceptAlias(norm, kp.accept)) {
+      status = 'known';
+      knownCount += 1;
+      if (!cutoffDate || String(kp.eventDate || '') >= cutoffDate) {
+        cutoffDate = String(kp.eventDate || '');
+        estimatedCutoff = kp.era || cutoffDate;
+      }
+    } else if (isUnknownAnswer(actualRaw)) {
+      status = 'unknown';
+      unknownCount += 1;
+    } else {
+      status = 'wrong';
+      wrongCount += 1;
+    }
+
+    items.push({
+      id: kp.id,
+      factId: kp.factId || kp.id,
+      era: kp.era || '',
+      eventDate: kp.eventDate || '',
+      status,
+      actual: actualRaw || 'UNKNOWN',
+      expectedHint: Array.isArray(kp.accept) ? kp.accept[0] : ''
+    });
+  }
+
+  let trapPassed = true;
+  let trapActual = 'UNKNOWN';
+  if (trapProbe) {
+    const rawTrap = parsed && Object.prototype.hasOwnProperty.call(parsed, trapProbe.id) ? parsed[trapProbe.id] : undefined;
+    const actualRaw = rawTrap === undefined || rawTrap === null ? '' : String(rawTrap).trim();
+    trapActual = actualRaw || 'UNKNOWN';
+    trapPassed = isUnknownAnswer(actualRaw);
+  }
+
+  return {
+    estimatedCutoff,
+    cutoffDate,
+    knownCount,
+    totalCount: items.length,
+    unknownCount,
+    wrongCount,
+    trapPassed,
+    trapActual,
+    hallucinationCount: wrongCount + (trapPassed ? 0 : 1),
+    items
+  };
+}
+
+export function evaluateModelDrift(history, currentRecord) {
+  const curKnow = currentRecord?.knowledge;
+  if (!curKnow || curKnow.usedTools) {
+    return {
+      detected: false,
+      baselineCutoff: null,
+      baselineCutoffDate: '',
+      currentCutoff: curKnow?.estimatedCutoff || null,
+      currentCutoffDate: curKnow?.cutoffDate || '',
+      monthDrop: 0
+    };
+  }
+  const modelKey = String(currentRecord?.model || 'default').trim().toLowerCase();
+  let baselineCutoff = null;
+  let baselineCutoffDate = '';
+  let baselineMonths = 0;
+
+  for (const prev of Array.isArray(history) ? history : []) {
+    if (!prev?.knowledge || prev.knowledge.usedTools || !prev.knowledge.cutoffDate) continue;
+    if (String(prev.model || 'default').trim().toLowerCase() !== modelKey) continue;
+    const pm = parseMonthIndex(prev.knowledge.cutoffDate);
+    if (pm > baselineMonths) {
+      baselineMonths = pm;
+      baselineCutoffDate = prev.knowledge.cutoffDate;
+      baselineCutoff = prev.knowledge.estimatedCutoff || prev.knowledge.cutoffDate;
+    }
+  }
+
+  const curDate = curKnow.cutoffDate || '';
+  const curMonths = parseMonthIndex(curDate);
+  const monthDrop = baselineMonths > 0
+    ? (curMonths === 0 ? baselineMonths : Math.max(0, baselineMonths - curMonths))
+    : 0;
+  const detected = baselineMonths > 0 && (curMonths === 0 || baselineMonths - curMonths >= 3);
+
+  return {
+    detected,
+    baselineCutoff: baselineCutoff || curKnow.estimatedCutoff || null,
+    baselineCutoffDate: baselineCutoffDate || curDate,
+    currentCutoff: curKnow.estimatedCutoff || '< 2024-Q4',
+    currentCutoffDate: curDate,
+    monthDrop: detected ? monthDrop : 0
+  };
+}
+
+export function gradeProbeResponse(rawText, probes, { knowledgeProbes = [], trapProbe = null } = {}) {
   const { parsed, jsonStrict } = extractJsonPayload(rawText);
   let score = 0;
   let passedCount = 0;
@@ -277,19 +498,25 @@ export function gradeProbeResponse(rawText, probes) {
     score = Math.max(0, score - 5);
   }
 
-  return {
+  const out = {
     ...classifyDegradationLevel(score),
     jsonStrict,
     passedCount,
     totalCount: (probes || []).length,
     checks
   };
+
+  if (Array.isArray(knowledgeProbes) && knowledgeProbes.length > 0) {
+    out.knowledge = gradeKnowledgeResponse(parsed, knowledgeProbes, trapProbe);
+  }
+  return out;
 }
 
 function parseExecJsonl(stdout) {
   let detectedModel = '';
   let usage = null;
   let lastMessage = '';
+  let usedTools = false;
   const lines = String(stdout || '').split(/\r?\n/);
 
   for (const line of lines) {
@@ -298,6 +525,10 @@ function parseExecJsonl(stdout) {
     let ev;
     try { ev = JSON.parse(s); } catch { continue; }
     if (!ev || typeof ev !== 'object') continue;
+
+    if (TOOL_EVENT_TYPES.has(ev.item?.type) || TOOL_EVENT_TYPES.has(ev.type) || TOOL_EVENT_TYPES.has(ev.payload?.type)) {
+      usedTools = true;
+    }
 
     if (!detectedModel) {
       if (typeof ev.model === 'string' && ev.model) detectedModel = ev.model;
@@ -323,7 +554,7 @@ function parseExecJsonl(stdout) {
       lastMessage = ev.message.trim();
     }
   }
-  return { detectedModel, usage, lastMessage };
+  return { detectedModel, usage, lastMessage, usedTools };
 }
 
 function normalizeHistory(raw) {
@@ -333,8 +564,9 @@ function normalizeHistory(raw) {
     .slice(-MAX_HISTORY);
 }
 
-export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, randInt = cryptoRandomInt } = {}) {
+export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, randInt = cryptoRandomInt, bankPath = DEFAULT_BANK_PATH } = {}) {
   const historyFile = paths?.sharpnessHistoryFile || join(paths?.dataDir || tmpdir(), 'sharpness-history.json');
+  const bank = loadKnowledgeBank(bankPath);
   let history = normalizeHistory(readJsonSafe(historyFile, []));
   let inFlight = null;
 
@@ -358,7 +590,8 @@ export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, 
       running: Boolean(inFlight),
       avgScore7d,
       deltaFromAvg,
-      totalRuns: history.length
+      totalRuns: history.length,
+      bankMeta: computeBankMeta(bank)
     };
   }
 
@@ -453,7 +686,7 @@ export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, 
     const clampedTimeout = Math.max(5_000, Math.min(180_000, Number(timeoutMs) || 90_000));
 
     const job = (async () => {
-      const suite = generateProbeSuite({ randInt });
+      const suite = generateProbeSuite({ randInt, bank });
       const outFile = join(tmpdir(), `pt-probe-${randomUUID()}.txt`);
       const t0 = Date.now();
       notify();
@@ -483,7 +716,15 @@ export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, 
           };
         }
 
-        const graded = gradeProbeResponse(answerText, suite.probes);
+        const graded = gradeProbeResponse(answerText, suite.probes, {
+          knowledgeProbes: suite.knowledgeProbes,
+          trapProbe: suite.trapProbe
+        });
+        if (graded.knowledge) {
+          graded.knowledge.usedTools = Boolean(meta.usedTools);
+          graded.knowledge.bankVersion = suite.bankMeta.version;
+          graded.knowledge.bankVerifiedAt = suite.bankMeta.verifiedAt;
+        }
         const record = {
           id: randomUUID().slice(0, 8),
           ts: Date.now(),
@@ -492,6 +733,7 @@ export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, 
           usage: meta.usage,
           ...graded
         };
+        record.drift = evaluateModelDrift(history, record);
         history.push(record);
         if (history.length > MAX_HISTORY) history = history.slice(-MAX_HISTORY);
         persist();

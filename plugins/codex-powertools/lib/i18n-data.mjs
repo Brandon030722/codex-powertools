@@ -685,7 +685,17 @@ const EN = {
   updPillUpdating: "Updating…",
   updPillRestarting: "Restarting Codex…",
   updPillTip: "Powertools v{cur} → v{next} available. Click to auto-update and restart Codex.",
-  updPillFailed: "Update failed: {err}"
+  updPillFailed: "Update failed: {err}",
+  sharpKnowledgeCutoff: "Cutoff {era}",
+  sharpKnowledgePre: "< 2024-Q4",
+  sharpTrapPass: "Anti-Hallucination OK",
+  sharpTrapFail: "Hallucinated ({act})",
+  sharpDriftWarn: "Possible Rollback ({base} → {cur})",
+  sharpUsedToolsWarn: "Used tools/search (offline cutoff invalid)",
+  sharpBankVerified: "Fact bank {date}",
+  sharpBankStale: "Fact bank {days}d old — refresh recommended",
+  sharpKnowledgeHits: "Cutoff {known}/{total}",
+  sharpDriftChip: "Rollback?"
 };
 
 const ZH_CN = {
@@ -1339,7 +1349,17 @@ const ZH_CN = {
   updPillUpdating: "正在更新…",
   updPillRestarting: "正在重启 Codex…",
   updPillTip: "Codex Powertools 可从 v{cur} 更新至 v{next}，点击自动更新并重启 Codex",
-  updPillFailed: "更新失败: {err}"
+  updPillFailed: "更新失败: {err}",
+  sharpKnowledgeCutoff: "知识年轮 {era}",
+  sharpKnowledgePre: "早于 2024-Q4",
+  sharpTrapPass: "反幻觉通过",
+  sharpTrapFail: "触发幻觉 ({act})",
+  sharpDriftWarn: "疑似模型回退 ({base} → {cur})",
+  sharpUsedToolsWarn: "调用了工具/搜索（离线年轮无效）",
+  sharpBankVerified: "知识库核验 {date}",
+  sharpBankStale: "知识库已 {days} 天未更新，建议核验",
+  sharpKnowledgeHits: "年轮 {known}/{total}",
+  sharpDriftChip: "疑回退"
 };
 
 const ZH_TW = {
@@ -1993,7 +2013,17 @@ const ZH_TW = {
   updPillUpdating: "正在更新…",
   updPillRestarting: "正在重新啟動 Codex…",
   updPillTip: "Codex Powertools 可從 v{cur} 更新至 v{next}，點擊自動更新並重新啟動 Codex",
-  updPillFailed: "更新失敗: {err}"
+  updPillFailed: "更新失敗: {err}",
+  sharpKnowledgeCutoff: "知識年輪 {era}",
+  sharpKnowledgePre: "早於 2024-Q4",
+  sharpTrapPass: "反幻覺通過",
+  sharpTrapFail: "觸發幻覺 ({act})",
+  sharpDriftWarn: "疑似模型回退 ({base} → {cur})",
+  sharpUsedToolsWarn: "呼叫了工具/搜尋（離線年輪無效）",
+  sharpBankVerified: "知識庫核驗 {date}",
+  sharpBankStale: "知識庫已 {days} 天未更新，建議核驗",
+  sharpKnowledgeHits: "年輪 {known}/{total}",
+  sharpDriftChip: "疑回退"
 };
 
 const FR = {
@@ -2647,7 +2677,17 @@ const FR = {
   updPillUpdating: "Mise à jour…",
   updPillRestarting: "Redémarrage de Codex…",
   updPillTip: "Powertools v{cur} → v{next} disponible. Cliquez pour mettre à jour et redémarrer Codex.",
-  updPillFailed: "Échec de la mise à jour : {err}"
+  updPillFailed: "Échec de la mise à jour : {err}",
+  sharpKnowledgeCutoff: "Coupure {era}",
+  sharpKnowledgePre: "< 2024-Q4",
+  sharpTrapPass: "Anti-hallucination OK",
+  sharpTrapFail: "Hallucination ({act})",
+  sharpDriftWarn: "Régression possible ({base} → {cur})",
+  sharpUsedToolsWarn: "Outils/recherche utilisés (hors-ligne invalide)",
+  sharpBankVerified: "Base vérifiée {date}",
+  sharpBankStale: "Base âgée de {days} j — mise à jour conseillée",
+  sharpKnowledgeHits: "Coupure {known}/{total}",
+  sharpDriftChip: "Régression ?"
 };
 
 const JA = {
@@ -3301,7 +3341,17 @@ const JA = {
   updPillUpdating: "更新中…",
   updPillRestarting: "Codex を再起動中…",
   updPillTip: "Powertools v{cur} → v{next} が利用可能です。クリックで自動更新して Codex を再起動します。",
-  updPillFailed: "更新に失敗しました: {err}"
+  updPillFailed: "更新に失敗しました: {err}",
+  sharpKnowledgeCutoff: "知識境界 {era}",
+  sharpKnowledgePre: "2024-Q4 以前",
+  sharpTrapPass: "幻覚チェック通過",
+  sharpTrapFail: "幻覚を検出 ({act})",
+  sharpDriftWarn: "モデル後退の疑い ({base} → {cur})",
+  sharpUsedToolsWarn: "ツール/検索を使用（オフライン判定無効）",
+  sharpBankVerified: "知識DB検証 {date}",
+  sharpBankStale: "知識DBが {days} 日前 — 更新推奨",
+  sharpKnowledgeHits: "境界 {known}/{total}",
+  sharpDriftChip: "後退?"
 };
 
 const DE = {
@@ -3955,7 +4005,17 @@ const DE = {
   updPillUpdating: "Aktualisiere…",
   updPillRestarting: "Codex startet neu…",
   updPillTip: "Powertools v{cur} → v{next} verfügbar. Klicken zum Aktualisieren und Neustarten von Codex.",
-  updPillFailed: "Update fehlgeschlagen: {err}"
+  updPillFailed: "Update fehlgeschlagen: {err}",
+  sharpKnowledgeCutoff: "Wissensstand {era}",
+  sharpKnowledgePre: "< 2024-Q4",
+  sharpTrapPass: "Anti-Halluzination OK",
+  sharpTrapFail: "Halluziniert ({act})",
+  sharpDriftWarn: "Möglicher Rückfall ({base} → {cur})",
+  sharpUsedToolsWarn: "Tools/Suche genutzt (Offline-Test ungültig)",
+  sharpBankVerified: "Faktenbasis {date}",
+  sharpBankStale: "Faktenbasis {days}T alt — Prüfung empfohlen",
+  sharpKnowledgeHits: "Stand {known}/{total}",
+  sharpDriftChip: "Rückfall?"
 };
 
 const PT = {
@@ -4609,7 +4669,17 @@ const PT = {
   updPillUpdating: "Atualizando…",
   updPillRestarting: "Reiniciando o Codex…",
   updPillTip: "Powertools v{cur} → v{next} disponível. Clique para atualizar e reiniciar o Codex.",
-  updPillFailed: "Falha na atualização: {err}"
+  updPillFailed: "Falha na atualização: {err}",
+  sharpKnowledgeCutoff: "Corte {era}",
+  sharpKnowledgePre: "< 2024-Q4",
+  sharpTrapPass: "Anti-alucinação OK",
+  sharpTrapFail: "Alucinou ({act})",
+  sharpDriftWarn: "Possível regressão ({base} → {cur})",
+  sharpUsedToolsWarn: "Usou ferramentas/busca (teste offline inválido)",
+  sharpBankVerified: "Base verificada {date}",
+  sharpBankStale: "Base com {days}d — atualização recomendada",
+  sharpKnowledgeHits: "Corte {known}/{total}",
+  sharpDriftChip: "Regressão?"
 };
 
 const ES = {
@@ -5263,7 +5333,17 @@ const ES = {
   updPillUpdating: "Actualizando…",
   updPillRestarting: "Reiniciando Codex…",
   updPillTip: "Powertools v{cur} → v{next} disponible. Haz clic para actualizar y reiniciar Codex.",
-  updPillFailed: "Error al actualizar: {err}"
+  updPillFailed: "Error al actualizar: {err}",
+  sharpKnowledgeCutoff: "Corte {era}",
+  sharpKnowledgePre: "< 2024-Q4",
+  sharpTrapPass: "Anti-alucinación OK",
+  sharpTrapFail: "Alucinó ({act})",
+  sharpDriftWarn: "Posible regresión ({base} → {cur})",
+  sharpUsedToolsWarn: "Usó herramientas/búsqueda (prueba offline inválida)",
+  sharpBankVerified: "Base verificada {date}",
+  sharpBankStale: "Base con {days}d — actualización recomendada",
+  sharpKnowledgeHits: "Corte {known}/{total}",
+  sharpDriftChip: "Regresión?"
 };
 
 export const TRANSLATIONS = Object.freeze({

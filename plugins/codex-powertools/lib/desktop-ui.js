@@ -1056,9 +1056,12 @@
           sharpEl.title = tr('sharpRunning');
           sharpEl.innerHTML = `${sharpSvg(mutedTone ? 'currentColor' : '#635bff')}<span>…</span>`;
         } else if (latest) {
-          const col = mutedTone ? 'currentColor' : (latest.color || '#10b981');
-          sharpEl.title = tr('sharpChipTestedTip', { lv: latest.level, score: latest.score, model: latest.model || 'default' });
-          sharpEl.innerHTML = `${sharpSvg(col)}<span style="color:${col};font-weight:500;">Lv.${latest.level}</span>`;
+          const drift = Boolean(latest.drift?.detected);
+          const col = mutedTone ? 'currentColor' : (drift ? '#ef4444' : (latest.color || '#10b981'));
+          const baseTip = tr('sharpChipTestedTip', { lv: latest.level, score: latest.score, model: latest.model || 'default' });
+          const driftTip = drift ? ` · ${tr('sharpDriftWarn', { base: latest.drift.baselineCutoff || '--', cur: latest.drift.currentCutoff || '--' })}` : '';
+          sharpEl.title = `${baseTip}${driftTip}`;
+          sharpEl.innerHTML = `${sharpSvg(col)}<span style="color:${col};font-weight:500;">Lv.${latest.level}${drift ? '!' : ''}</span>`;
         } else {
           sharpEl.title = tr('sharpChipTip');
           sharpEl.innerHTML = `${sharpSvg('currentColor')}<span>IQ</span>`;
@@ -1207,6 +1210,21 @@
           </div>
           ${(latest.checks || []).map(c => `<div class="kv" title="${esc(tr('sharpExpectedTip', { exp: c.expected, act: c.actual }))}"><span>${c.passed ? '✓' : '✕'} ${esc(checkLabel(c.key))}</span><strong style="color:${c.passed ? '#10b981' : '#ef4444'};">${c.passed ? `+${c.weight}` : '0'}</strong></div>`).join('')}
           ${!latest.jsonStrict ? `<div class="muted" style="color:#d97706;margin-top:4px;">${esc(tr('sharpStrictJsonWarn'))}</div>` : ''}
+          ${latest.knowledge ? (() => {
+            const kn = latest.knowledge;
+            const dr = latest.drift;
+            const eraRow = (kn.items || []).map(it => `<span style="padding:1px 6px;border-radius:9999px;font-size:10.5px;border:1px solid ${it.status === 'known' ? '#10b98155' : (it.status === 'wrong' ? '#ef444455' : 'rgba(127,127,127,0.3)')};color:${it.status === 'known' ? '#10b981' : (it.status === 'wrong' ? '#ef4444' : 'inherit')};">${esc(it.era)} ${it.status === 'known' ? '✓' : (it.status === 'wrong' ? '✕' : '–')}</span>`).join('');
+            return `
+              <div style="margin-top:8px;padding-top:7px;border-top:1px solid ${dark ? 'rgba(255,255,255,0.09)' : 'rgba(26,28,31,0.08)'};">
+                <div class="kv"><span>${esc(tr('sharpKnowledgeHits', { known: kn.knownCount, total: kn.totalCount }))}</span><strong style="color:#5b5bd6;">${esc(kn.estimatedCutoff || tr('sharpKnowledgePre'))}</strong></div>
+                <div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 5px;">${eraRow}</div>
+                <div class="kv"><span>${kn.trapPassed ? '✓ ' + esc(tr('sharpTrapPass')) : '✕ ' + esc(tr('sharpTrapFail', { act: String(kn.trapActual || '').slice(0, 18) }))}</span><strong style="color:${kn.trapPassed ? '#10b981' : '#ef4444'};">${kn.trapPassed ? 'OK' : '!'}</strong></div>
+                ${kn.usedTools ? `<div class="muted" style="color:#d97706;margin-top:3px;">${esc(tr('sharpUsedToolsWarn'))}</div>` : ''}
+                ${dr?.detected ? `<div style="margin-top:4px;padding:4px 7px;border-radius:7px;background:rgba(239,68,68,0.12);color:#ef4444;font-weight:600;font-size:11.5px;">⚠ ${esc(tr('sharpDriftWarn', { base: dr.baselineCutoff || '--', cur: dr.currentCutoff || '--' }))}</div>` : ''}
+              </div>
+            `;
+          })() : ''}
+          ${sharp.bankMeta?.verifiedAt ? `<div class="muted" style="font-size:10.5px;margin-top:4px;${sharp.bankMeta.needsRefresh ? 'color:#d97706;' : ''}">${esc(sharp.bankMeta.needsRefresh ? tr('sharpBankStale', { days: sharp.bankMeta.staleDays }) : tr('sharpBankVerified', { date: sharp.bankMeta.verifiedAt }))}</div>` : ''}
           ${sharp.avgScore7d != null ? `<div class="muted" style="margin-top:4px;">${esc(tr('sharpAvgDelta', { avg: sharp.avgScore7d, delta: `${(sharp.deltaFromAvg ?? 0) >= 0 ? '+' : ''}${sharp.deltaFromAvg ?? 0}` }))}</div>` : ''}
         ` : `<div class="muted" style="padding:8px 0;">${esc(tr('sharpUntestedHint'))}</div>`}
         ${sharpnessError ? `<div class="muted" style="color:#ef4444;margin-top:4px;">${esc(tr('sharpErrPrefix', { err: sharpnessError }))}</div>` : ''}
@@ -1638,9 +1656,13 @@
           const latest = sharp?.latest;
           const isRun = Boolean(sharpnessRunning || sharp?.running);
           const col = latest?.color || '#64748b';
+          const kn = latest?.knowledge || null;
+          const dr = latest?.drift || null;
           return `<div class="card">
             <div class="card-hd"><span>${esc(tr('sharpTitle'))}</span><span class="muted" style="color:${esc(col)};font-weight:600;">${latest ? `Lv.${latest.level} · ${latest.score}` : '--'}</span></div>
             <div class="muted">${esc(latest ? `${tr(`sharpLv${latest.level}`)} · ${latest.passedCount}/${latest.totalCount}` : tr('sharpUntested'))}</div>
+            ${kn ? `<div class="muted" style="font-size:11px;margin-top:3px;color:${kn.trapPassed ? '#5b5bd6' : '#ef4444'};">${esc(tr('sharpKnowledgeCutoff', { era: kn.estimatedCutoff || tr('sharpKnowledgePre') }))} · ${esc(kn.trapPassed ? tr('sharpTrapPass') : tr('sharpTrapFail', { act: String(kn.trapActual || '').slice(0, 14) }))}</div>` : ''}
+            ${dr?.detected ? `<div style="font-size:11px;font-weight:600;color:#ef4444;margin-top:3px;">⚠ ${esc(tr('sharpDriftWarn', { base: dr.baselineCutoff || '--', cur: dr.currentCutoff || '--' }))}</div>` : ''}
             <button class="full-btn" id="pt-rd-sharp-run" ${isRun ? 'disabled' : ''}>${sharpSvg(col, 13)}<span>${esc(isRun ? tr('sharpRunning') : tr('sharpRunBtn'))}</span></button>
           </div>`;
         })()}

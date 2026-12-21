@@ -794,8 +794,25 @@
       const sharpSpark = sharpHist.length >= 2
         ? `<svg viewBox="0 0 110 22" width="110" height="22" style="color:${esc(sharpColor)};flex:none;"><path d="${sparkPath(sharpHist.map(h => h.score || 0), 110, 22, 3)}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`
         : '';
+      const sharpKnow = sharpLatest?.knowledge || null;
+      const sharpDrift = sharpLatest?.drift || null;
+      const sharpEraSummary = sharpKnow?.items?.length
+        ? sharpKnow.items.map(it => `${it.era}:${it.status === 'known' ? '✓' : (it.status === 'wrong' ? '✕' : '–')}`).join(' · ')
+        : '';
+      const sharpBankMeta = sharp.bankMeta || null;
+      const sharpKnowRowHtml = sharpKnow ? `
+        <div class="pt-sharp-pills" style="margin-top:2px;">
+          <span class="pt-tag pri" title="${esc(sharpEraSummary)}">${esc(L('sharpKnowledgeCutoff', { era: sharpKnow.estimatedCutoff || L('sharpKnowledgePre') }))} · ${sharpKnow.knownCount}/${sharpKnow.totalCount}</span>
+          <span class="pt-sharp-pill ${sharpKnow.trapPassed ? 'pass' : 'fail'}" title="${esc(sharpKnow.trapActual || '')}">${sharpKnow.trapPassed ? '✓ ' + esc(L('sharpTrapPass')) : '✕ ' + esc(L('sharpTrapFail', { act: String(sharpKnow.trapActual || '').slice(0, 20) }))}</span>
+          ${sharpKnow.usedTools ? `<span class="pt-tag warn">${esc(L('sharpUsedToolsWarn'))}</span>` : ''}
+          ${sharpDrift?.detected ? `<span class="pt-tag" style="color:var(--err);border-color:color-mix(in srgb,var(--err) 45%,transparent);background:color-mix(in srgb,var(--err) 12%,var(--card));font-weight:700;">⚠ ${esc(L('sharpDriftWarn', { base: sharpDrift.baselineCutoff || '--', cur: sharpDrift.currentCutoff || '--' }))}</span>` : ''}
+        </div>
+      ` : '';
+      const sharpBankNoteHtml = sharpBankMeta?.verifiedAt
+        ? `<div class="pt-muted" style="font-size:11px;${sharpBankMeta.needsRefresh ? 'color:#d97706;' : 'opacity:0.8;'}">${esc(sharpBankMeta.needsRefresh ? L('sharpBankStale', { days: sharpBankMeta.staleDays }) : L('sharpBankVerified', { date: sharpBankMeta.verifiedAt }))}</div>`
+        : '';
       const sharpCardHtml = s.overviewSharpnessCard !== false ? `
-        <div class="pt-sharp-card" style="border-left: 3px solid ${esc(sharpColor)};">
+        <div class="pt-sharp-card" style="border-left: 3px solid ${esc(sharpDrift?.detected ? '#ef4444' : sharpColor)};">
           <div class="pt-sharp-left">
             <div class="pt-sharp-badge" style="color:${esc(sharpColor)};background:color-mix(in srgb, ${esc(sharpColor)} 11%, var(--card));border-color:color-mix(in srgb, ${esc(sharpColor)} 36%, transparent);">
               <span class="pt-sharp-lv">${sharpLatest ? `Lv.${sharpLatest.level}` : 'IQ'}</span>
@@ -805,6 +822,7 @@
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <span style="font-size:14px;font-weight:600;">${esc(L('sharpTitle'))}</span>
                 <span class="pt-tag" style="color:${esc(sharpColor)};border-color:color-mix(in srgb, ${esc(sharpColor)} 32%, transparent);background:color-mix(in srgb, ${esc(sharpColor)} 10%, var(--card));font-weight:600;">${esc(sharpLatest ? L(sharpLvKey) : L('sharpUntested'))}</span>
+                ${sharpDrift?.detected ? `<span class="pt-tag" style="color:var(--err);font-weight:700;">${esc(L('sharpDriftChip'))}</span>` : ''}
               </div>
               <div class="pt-muted" style="margin-top:3px;">${esc(sharpLatest
                 ? `${L('sharpMetaLine', { model: sharpLatest.model || 'default', passed: sharpLatest.passedCount, total: sharpLatest.totalCount, sec: ((sharpLatest.durationMs || 0) / 1000).toFixed(1) })}${sharp.avgScore7d != null ? ` · ${L('sharpAvgDelta', { avg: sharp.avgScore7d, delta: `${(sharp.deltaFromAvg ?? 0) >= 0 ? '+' : ''}${sharp.deltaFromAvg ?? 0}` })}` : ''}`
@@ -818,7 +836,9 @@
                 ${!sharpLatest.jsonStrict ? `<span class="pt-tag warn">${esc(L('sharpStrictJsonWarn'))}</span>` : ''}
                 ${sharpSpark}
               </div>
+              ${sharpKnowRowHtml}
             ` : `<div class="pt-muted">${esc(L('sharpUntestedHint'))}</div>`}
+            ${sharpBankNoteHtml}
             ${ctx.sharpnessError ? `<div style="font-size:11.5px;color:var(--err);">${esc(L('sharpErrPrefix', { err: ctx.sharpnessError }))}</div>` : ''}
           </div>
           <div class="pt-sharp-right">

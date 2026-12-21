@@ -152,9 +152,14 @@ function renderOverview() {
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
             ${(latest?.checks || []).map(c => `<span class="tag" style="color:${c.passed ? '#10b981' : '#ef4444'};" title="${escapeHtml(tr('sharpExpectedTip', { exp: c.expected, act: c.actual }))}">${c.passed ? '✓' : '✕'} ${escapeHtml(checkName(c.key))}</span>`).join('')}
+            ${latest?.knowledge ? `<span class="tag" style="color:#5b5bd6;">${escapeHtml(tr('sharpKnowledgeCutoff', { era: latest.knowledge.estimatedCutoff || tr('sharpKnowledgePre') }))}</span>` : ''}
+            ${latest?.knowledge ? `<span class="tag" style="color:${latest.knowledge.trapPassed ? '#10b981' : '#ef4444'};">${latest.knowledge.trapPassed ? '✓ ' + escapeHtml(tr('sharpTrapPass')) : '✕ ' + escapeHtml(tr('sharpTrapFail', { act: String(latest.knowledge.trapActual || '').slice(0, 16) }))}</span>` : ''}
+            ${latest?.knowledge?.usedTools ? `<span class="tag" style="color:#d97706;">${escapeHtml(tr('sharpUsedToolsWarn'))}</span>` : ''}
+            ${latest?.drift?.detected ? `<span class="tag" style="color:#ef4444;font-weight:700;">⚠ ${escapeHtml(tr('sharpDriftWarn', { base: latest.drift.baselineCutoff || '--', cur: latest.drift.currentCutoff || '--' }))}</span>` : ''}
             <button class="btn btn-primary btn-sm" id="web-sharp-run" ${isRun ? 'disabled' : ''}>${escapeHtml(isRun ? tr('sharpRunning') : tr('sharpRunBtn'))}</button>
           </div>
         </div>
+        ${sharp.bankMeta?.verifiedAt ? `<div class="muted" style="font-size:11px;margin-top:5px;${sharp.bankMeta.needsRefresh ? 'color:#d97706;' : ''}">${escapeHtml(sharp.bankMeta.needsRefresh ? tr('sharpBankStale', { days: sharp.bankMeta.staleDays }) : tr('sharpBankVerified', { date: sharp.bankMeta.verifiedAt }))}</div>` : ''}
         ${state.sharpnessError ? `<div class="muted" style="color:#ef4444;margin-top:6px;">${escapeHtml(tr('sharpErrPrefix', { err: state.sharpnessError }))}</div>` : ''}
       `;
       const runBtn = $('web-sharp-run');
