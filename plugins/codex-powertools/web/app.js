@@ -130,49 +130,128 @@ function renderOverview() {
         code_trace: tr('sharpCheckCode'),
         state_math: tr('sharpCheckMath'),
         constraint: tr('sharpCheckRules'),
-        needle: tr('sharpCheckNeedle')
+        needle: tr('sharpCheckNeedle'),
+        code_fix: tr('sharpCheckCodeFix')
       }[key] || key);
       const isRun = Boolean(sharp.running || state.sharpnessRunning);
+      const sharpMode = state.sharpnessMode === 'deep' ? 'deep' : 'fast';
+      const runSt = sharp.runState || null;
+      const stage = runSt?.stage || (isRun ? 'inferring' : '');
+      const trial = Math.max(1, Number(runSt?.trial) || 1);
+      const totalTrials = Math.max(1, Number(runSt?.totalTrials) || (sharpMode === 'deep' ? 3 : 1));
+      const started = Number(runSt?.startedAt || state.sharpnessStartedAt || 0);
+      const elapsedSec = isRun && started > 0 ? Math.max(0.1, (Date.now() - started) / 1000) : 0;
+      const innerPct = stage === 'preparing' ? 14 : (stage === 'grading' ? 92 : Math.min(86, 20 + Math.round(elapsedSec * 3.1)));
+      const pct = Math.min(96, Math.round((((trial - 1) / totalTrials) * 100) + (innerPct / 100) * (100 / totalTrials)));
+      const kn = latest?.knowledge || null;
+      const dr = latest?.drift || null;
+      const gen = latest?.generation || null;
+      const detailsOpen = Boolean(state.sharpnessDetailsOpen);
+      const verdictText = v => ({
+        matched: tr('sharpVerdictMatched'),
+        'routed-legacy': tr('sharpVerdictLegacy'),
+        'routed-weak': tr('sharpVerdictWeak'),
+        invalid: tr('sharpVerdictInvalid')
+      }[v] || '');
+      const eraBarHtml = kn?.items?.length
+        ? `<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:6px;">${kn.items.map(it => {
+            const bg = it.status === 'known' ? '#4f46e5' : (it.status === 'wrong' ? '#dc2626' : 'rgba(100,116,139,0.16)');
+            const bd = it.status === 'known' ? '1px solid #4f46e5' : (it.status === 'wrong' ? '1px solid #b91c1c' : '1px dashed rgba(100,116,139,0.42)');
+            const sym = it.status === 'known' ? '✓' : (it.status === 'wrong' ? '✕' : '–');
+            return `<div style="text-align:center;" title="${escapeHtml(`${it.era}: ${it.actual || '--'}`)}"><div style="height:8px;border-radius:9999px;background:${bg};border:${bd};box-sizing:border-box;"></div><div class="muted" style="font-size:11px;margin-top:3px;${it.status === 'known' ? 'font-weight:600;color:var(--fg);' : ''}">${sym} ${escapeHtml(it.era)}</div></div>`;
+          }).join('')}</div>
+          <div class="muted" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:10.5px;margin-top:5px;">
+            <span>■ ${escapeHtml(tr('sharpLegendKnown'))} · □ ${escapeHtml(tr('sharpLegendCutoff'))} · ■ ${escapeHtml(tr('sharpLegendWrong'))}</span>
+          </div>`
+        : '';
+      const genBannerHtml = gen?.label ? `<div style="margin-top:6px;padding:6px 9px;border-radius:8px;font-size:11.5px;border:1px solid ${gen.verdict === 'routed-legacy' ? 'rgba(220,38,38,0.42)' : (gen.verdict === 'routed-weak' ? 'rgba(217,119,6,0.4)' : 'rgba(5,150,105,0.34)')};background:${gen.verdict === 'routed-legacy' ? 'rgba(239,68,68,0.1)' : (gen.verdict === 'routed-weak' ? 'rgba(245,158,11,0.1)' : 'rgba(16,185,129,0.09)')};color:${gen.verdict === 'routed-legacy' ? '#dc2626' : (gen.verdict === 'routed-weak' ? '#b45309' : '#059669')};">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:600;"><span>${escapeHtml(tr('sharpGenLabel'))}: ${escapeHtml(gen.label)}</span><span>${escapeHtml(verdictText(gen.verdict))}</span></div>
+        ${gen.verdict === 'routed-legacy' && gen.expectedMinDate ? `<div style="font-size:11px;margin-top:2px;">${escapeHtml(tr('sharpVerdictLegacyDetail', { model: latest?.model || 'default', exp: gen.expectedMinDate, cur: gen.measuredCutoff || tr('sharpKnowledgePre') }))}</div>` : ''}
+      </div>` : '';
       sharpEl.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:12px;">
-            <div style="min-width:64px;height:52px;padding:0 10px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;color:${escapeHtml(col)};border:1px solid ${escapeHtml(col)}66;background:${escapeHtml(col)}18;">
-              <span style="font-size:12px;line-height:1.1;">${latest ? `Lv.${latest.level}` : 'IQ'}</span>
-              <span style="font-size:17px;line-height:1.15;">${latest ? latest.score : '--'}</span>
+            <div style="min-width:64px;height:52px;padding:0 10px;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;color:${escapeHtml(isRun ? '#635bff' : col)};border:1px solid ${escapeHtml(isRun ? '#635bff' : col)}66;background:${escapeHtml(isRun ? '#635bff' : col)}18;">
+              <span style="font-size:12px;line-height:1.1;">${isRun ? 'RUN' : (latest ? `Lv.${latest.level}` : 'IQ')}</span>
+              <span style="font-size:17px;line-height:1.15;">${isRun ? '…' : (latest ? latest.score : '--')}</span>
             </div>
             <div>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                 <strong>${escapeHtml(tr('sharpTitle'))}</strong>
-                <span class="tag" style="color:${escapeHtml(col)};">${escapeHtml(latest ? tr(`sharpLv${latest.level}`) : tr('sharpUntested'))}</span>
+                <span class="tag" style="color:${escapeHtml(isRun ? '#635bff' : col)};">${escapeHtml(isRun ? tr('sharpStateRunning') : (latest ? tr(`sharpLv${latest.level}`) : tr('sharpStateIdle')))}</span>
+                ${dr?.detected && !isRun ? `<span class="tag" style="color:#ef4444;font-weight:700;">${escapeHtml(tr('sharpDriftChip'))}</span>` : ''}
               </div>
               <div class="muted" style="margin-top:3px;">${escapeHtml(latest
                 ? `${tr('sharpMetaLine', { model: latest.model || 'default', passed: latest.passedCount, total: latest.totalCount, sec: ((latest.durationMs || 0) / 1000).toFixed(1) })}${sharp.avgScore7d != null ? ` · ${tr('sharpAvgDelta', { avg: sharp.avgScore7d, delta: `${(sharp.deltaFromAvg ?? 0) >= 0 ? '+' : ''}${sharp.deltaFromAvg ?? 0}` })}` : ''}`
-                : tr('sharpUntestedHint'))}</div>
+                : tr('sharpSubtitle'))}</div>
             </div>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            ${(latest?.checks || []).map(c => `<span class="tag" style="color:${c.passed ? '#10b981' : '#ef4444'};" title="${escapeHtml(tr('sharpExpectedTip', { exp: c.expected, act: c.actual }))}">${c.passed ? '✓' : '✕'} ${escapeHtml(checkName(c.key))}</span>`).join('')}
-            ${latest?.knowledge ? `<span class="tag" style="color:#5b5bd6;">${escapeHtml(tr('sharpKnowledgeCutoff', { era: latest.knowledge.estimatedCutoff || tr('sharpKnowledgePre') }))}</span>` : ''}
-            ${latest?.knowledge ? `<span class="tag" style="color:${latest.knowledge.trapPassed ? '#10b981' : '#ef4444'};">${latest.knowledge.trapPassed ? '✓ ' + escapeHtml(tr('sharpTrapPass')) : '✕ ' + escapeHtml(tr('sharpTrapFail', { act: String(latest.knowledge.trapActual || '').slice(0, 16) }))}</span>` : ''}
-            ${latest?.knowledge?.usedTools ? `<span class="tag" style="color:#d97706;">${escapeHtml(tr('sharpUsedToolsWarn'))}</span>` : ''}
-            ${latest?.drift?.detected ? `<span class="tag" style="color:#ef4444;font-weight:700;">⚠ ${escapeHtml(tr('sharpDriftWarn', { base: latest.drift.baselineCutoff || '--', cur: latest.drift.currentCutoff || '--' }))}</span>` : ''}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <span style="display:inline-flex;gap:2px;padding:2px;border-radius:7px;border:1px solid var(--border);background:var(--sec);">
+              <button type="button" class="btn btn-sm" id="web-sharp-mode-fast" style="${sharpMode === 'fast' ? 'background:var(--card);font-weight:600;' : 'background:transparent;border:0;'}" ${isRun ? 'disabled' : ''}>${escapeHtml(tr('sharpModeFast'))}</button>
+              <button type="button" class="btn btn-sm" id="web-sharp-mode-deep" style="${sharpMode === 'deep' ? 'background:var(--card);font-weight:600;' : 'background:transparent;border:0;'}" ${isRun ? 'disabled' : ''}>${escapeHtml(tr('sharpModeDeep'))}</button>
+            </span>
             <button class="btn btn-primary btn-sm" id="web-sharp-run" ${isRun ? 'disabled' : ''}>${escapeHtml(isRun ? tr('sharpRunning') : tr('sharpRunBtn'))}</button>
+            ${latest ? `<button class="btn btn-sm" id="web-sharp-details">${escapeHtml(detailsOpen ? tr('sharpDetailsHide') : tr('sharpDetailsShow'))} ${detailsOpen ? '▴' : '▾'}</button>` : ''}
           </div>
         </div>
-        ${sharp.bankMeta?.verifiedAt ? `<div class="muted" style="font-size:11px;margin-top:5px;${sharp.bankMeta.needsRefresh ? 'color:#d97706;' : ''}">${escapeHtml(sharp.bankMeta.needsRefresh ? tr('sharpBankStale', { days: sharp.bankMeta.staleDays }) : tr('sharpBankVerified', { date: sharp.bankMeta.verifiedAt }))}</div>` : ''}
+        ${isRun ? `<div style="margin-top:10px;padding:10px 12px;border-radius:9px;border:1px solid rgba(99,91,255,0.3);background:rgba(99,91,255,0.06);">
+          <div style="display:flex;justify-content:space-between;font-size:12px;"><strong>${escapeHtml(tr(stage === 'preparing' ? 'sharpStagePrep' : (stage === 'grading' ? 'sharpStageGrade' : 'sharpStageInfer')))}</strong><span class="muted">${escapeHtml(tr('sharpElapsed', { sec: elapsedSec.toFixed(1) }))}</span></div>
+          <div style="height:6px;border-radius:9999px;background:rgba(127,127,127,0.16);overflow:hidden;margin-top:7px;"><div style="width:${pct}%;height:100%;border-radius:inherit;background:linear-gradient(90deg,#635bff,#3b82f6);"></div></div>
+        </div>` : ''}
+        ${latest ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px;${isRun ? 'opacity:0.72;' : ''}">
+          <div style="padding:10px 12px;border-radius:9px;border:1px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;margin-bottom:6px;"><span>${escapeHtml(tr('sharpSectionReasoning'))}</span><span>${latest.passedCount}/${latest.totalCount}</span></div>
+            <div style="height:5px;border-radius:9999px;background:rgba(127,127,127,0.14);overflow:hidden;margin-bottom:7px;"><div style="width:${latest.score}%;height:100%;background:${escapeHtml(col)};"></div></div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">${(latest.checks || []).map(c => `<span class="tag" style="color:${c.passed ? '#10b981' : '#ef4444'};" title="${escapeHtml(tr('sharpExpectedTip', { exp: c.expected, act: c.actual }))}">${c.passed ? '✓' : '✕'} ${escapeHtml(c.key === 'code_fix' && c.hiddenTotal ? `${checkName(c.key)} ${c.hiddenPassed}/${c.hiddenTotal}` : checkName(c.key))}</span>`).join('')}</div>
+            <div class="muted" style="font-size:10.5px;margin-top:6px;">${escapeHtml(tr('sharpTokenBudget', { out: latest.usage?.outputTokens ?? 0, think: latest.usage?.reasoningTokens ?? 0 }))}${latest.statsDrift?.effortThrottled ? ` · ⚡ ${escapeHtml(tr('sharpEffortDrop', { pct: Math.round((1 - (latest.statsDrift.reasoningRatio ?? 1)) * 100) }))}` : ''}${latest.statsDrift?.scoreDrift ? ` · ⚠ ${escapeHtml(tr('sharpCusumDrift'))}` : ''}</div>
+          </div>
+          <div style="padding:10px 12px;border-radius:9px;border:1px solid ${dr?.detected || gen?.verdict === 'routed-legacy' ? 'rgba(239,68,68,0.45)' : 'var(--border)'};">
+            <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;"><span>${escapeHtml(tr('sharpSectionKnowledge'))}</span>${kn ? `<span class="tag" style="color:#5b5bd6;">${escapeHtml(tr('sharpKnowledgeCutoff', { era: kn.estimatedCutoff || tr('sharpKnowledgePre') }))}</span>` : ''}</div>
+            ${genBannerHtml}
+            ${eraBarHtml}
+            <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:7px;">
+              ${kn ? `<span class="tag" style="color:${kn.trapPassed ? '#10b981' : '#ef4444'};">${kn.trapPassed ? '✓ ' : '✕ '}${escapeHtml(tr('sharpTrapsPassed', { p: kn.trapsPassed ?? (kn.trapPassed ? 1 : 0), t: kn.trapsTotal ?? 1 }))}</span>` : ''}
+              ${kn?.calibrationScore != null ? `<span class="tag">${escapeHtml(tr('sharpCalibration', { pct: kn.calibrationScore }))}</span>` : ''}
+              ${kn?.usedTools ? `<span class="tag" style="color:#d97706;">${escapeHtml(tr('sharpUsedToolsWarn'))}</span>` : ''}
+              ${dr?.detected ? `<span class="tag" style="color:#ef4444;font-weight:700;">⚠ ${escapeHtml(tr('sharpDriftWarn', { base: dr.baselineCutoff || '--', cur: dr.currentCutoff || '--' }))}</span>` : ''}
+            </div>
+          </div>
+        </div>` : (!isRun ? `<div class="muted" style="margin-top:8px;font-size:12px;">${escapeHtml(tr('sharpPreAuditSummary'))}</div>` : '')}
+        ${detailsOpen && latest ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);font-size:12px;">
+          <table style="width:100%;"><thead><tr><th style="text-align:left;">${escapeHtml(tr('sharpDetailColTask'))}</th><th style="text-align:right;">${escapeHtml(tr('sharpDetailColExpected'))}</th><th style="text-align:right;">${escapeHtml(tr('sharpDetailColActual'))}</th><th style="text-align:right;">${escapeHtml(tr('sharpDetailColStatus'))}</th></tr></thead>
+          <tbody>${(latest.checks || []).map(c => `<tr><td>${escapeHtml(checkName(c.key))}</td><td style="text-align:right;"><code>${escapeHtml(c.expected)}</code></td><td style="text-align:right;"><code>${escapeHtml(c.actual)}</code></td><td style="text-align:right;color:${c.passed ? '#10b981' : '#ef4444'};">${c.passed ? `+${c.weight}` : '0'}</td></tr>`).join('')}</tbody></table>
+        </div>` : ''}
+        ${sharp.bankMeta?.verifiedAt ? `<div class="muted" style="font-size:11px;margin-top:6px;${sharp.bankMeta.needsRefresh ? 'color:#d97706;' : ''}">${escapeHtml(sharp.bankMeta.needsRefresh ? tr('sharpBankStale', { days: sharp.bankMeta.staleDays }) : tr('sharpBankVerified', { date: sharp.bankMeta.verifiedAt }))}</div>` : ''}
         ${state.sharpnessError ? `<div class="muted" style="color:#ef4444;margin-top:6px;">${escapeHtml(tr('sharpErrPrefix', { err: state.sharpnessError }))}</div>` : ''}
       `;
+      const mFast = $('web-sharp-mode-fast');
+      const mDeep = $('web-sharp-mode-deep');
+      if (mFast) mFast.onclick = () => { state.sharpnessMode = 'fast'; renderOverview(); };
+      if (mDeep) mDeep.onclick = () => { state.sharpnessMode = 'deep'; renderOverview(); };
+      const detBtn = $('web-sharp-details');
+      if (detBtn) {
+        detBtn.onclick = () => {
+          state.sharpnessDetailsOpen = !state.sharpnessDetailsOpen;
+          renderOverview();
+        };
+      }
       const runBtn = $('web-sharp-run');
       if (runBtn) {
         runBtn.onclick = async () => {
           state.sharpnessRunning = true;
+          state.sharpnessStartedAt = Date.now();
           state.sharpnessError = '';
           renderOverview();
+          const tick = setInterval(() => {
+            if (!state.sharpnessRunning) { clearInterval(tick); return; }
+            renderOverview();
+          }, 500);
           try {
             const res = await fetch('/api/sharpness/probe', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({})
+              body: JSON.stringify({ mode: state.sharpnessMode === 'deep' ? 'deep' : 'fast' })
             });
             const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
             if (data.summary && state.overview) state.overview.sharpness = data.summary;
@@ -180,7 +259,9 @@ function renderOverview() {
           } catch (err) {
             state.sharpnessError = err?.message || String(err);
           } finally {
+            clearInterval(tick);
             state.sharpnessRunning = false;
+            state.sharpnessStartedAt = 0;
             renderOverview();
           }
         };

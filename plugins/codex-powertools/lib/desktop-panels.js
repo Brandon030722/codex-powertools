@@ -348,31 +348,198 @@
       }
       .pt-bar-row { display: grid; grid-template-columns: 140px minmax(0, 1fr) 74px; gap: 10px; align-items: center; font-size: 12.5px; padding: 4px 0; }
       .pt-bar-track { height: 7px; border-radius: 9999px; background: var(--sec); overflow: hidden; }
+      @keyframes ptSharpShimmer {
+        0% { background-position: 200% 0; }
+        100% { background-position: -200% 0; }
+      }
+      @keyframes ptSharpPulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.62; }
+      }
       .pt-sharp-card {
-        display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+        display: flex; flex-direction: column; gap: 12px;
         padding: 15px 17px; border-radius: 12px; border: 1px solid var(--border);
         background: var(--card);
         box-shadow: 0 2px 10px rgba(0,0,0,0.03);
       }
-      .pt-sharp-left { display: flex; align-items: center; gap: 14px; min-width: 220px; }
+      .pt-sharp-top {
+        display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      }
+      .pt-sharp-left { display: flex; align-items: center; gap: 13px; min-width: 240px; flex: 1 1 320px; }
       .pt-sharp-badge {
-        min-width: 68px; height: 56px; padding: 0 10px; border-radius: 11px;
+        min-width: 66px; height: 52px; padding: 0 10px; border-radius: 11px;
         display: flex; flex-direction: column; align-items: center; justify-content: center;
         font-weight: 700; font-variant-numeric: tabular-nums; flex: none;
         border: 1px solid currentColor;
       }
-      .pt-sharp-lv { font-size: 13px; line-height: 1.1; }
+      .pt-sharp-badge.busy { animation: ptSharpPulse 1.2s ease-in-out infinite; }
+      .pt-sharp-lv { font-size: 12px; line-height: 1.1; opacity: 0.9; }
       .pt-sharp-sc { font-size: 18px; line-height: 1.15; margin-top: 2px; }
-      .pt-sharp-mid { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 7px; }
-      .pt-sharp-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-      .pt-sharp-pill {
-        display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px;
-        border-radius: 9999px; font-size: 11px; border: 1px solid var(--border);
-        background: var(--sec); color: var(--muted); font-variant-numeric: tabular-nums;
+      .pt-sharp-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex: none; }
+      .pt-sharp-mode {
+        display: inline-flex; align-items: center; padding: 2px; border-radius: 8px;
+        border: 1px solid var(--border); background: var(--sec); gap: 2px;
       }
-      .pt-sharp-pill.pass { color: var(--success); border-color: color-mix(in srgb, var(--success) 32%, transparent); background: color-mix(in srgb, var(--success) 10%, var(--card)); }
-      .pt-sharp-pill.fail { color: var(--err); border-color: color-mix(in srgb, var(--err) 32%, transparent); background: color-mix(in srgb, var(--err) 10%, var(--card)); }
-      .pt-sharp-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .pt-sharp-mode button {
+        border: 0; background: transparent; color: var(--muted); height: 26px; padding: 0 8px;
+        border-radius: 6px; font: inherit; font-size: 11px; font-weight: 500; cursor: pointer;
+        white-space: nowrap; transition: background-color 120ms ease, color 120ms ease;
+      }
+      .pt-sharp-mode button[aria-pressed="true"] {
+        background: var(--card); color: var(--fg); font-weight: 600;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+      }
+      .pt-sharp-mode button:disabled { opacity: 0.55; cursor: not-allowed; }
+      .pt-sharp-gen-banner.effort-throttled {
+        border-color: ${dark ? 'rgba(251,191,36,0.48)' : 'rgba(217,119,6,0.4)'};
+        background: ${dark ? 'rgba(245,158,11,0.14)' : 'rgba(245,158,11,0.1)'};
+        color: ${dark ? '#fde68a' : '#92400e'};
+      }
+      .pt-sharp-meta-bar {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        font-size: 10.5px; color: ${dark ? '#94a3b8' : '#64748b'}; font-variant-numeric: tabular-nums;
+      }
+      .pt-sharp-progress-box {
+        padding: 11px 13px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border));
+        background: color-mix(in srgb, var(--primary) 6%, var(--card));
+        display: flex; flex-direction: column; gap: 8px;
+      }
+      .pt-sharp-prog-head {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px;
+      }
+      .pt-sharp-prog-track {
+        height: 6px; border-radius: 9999px; background: color-mix(in srgb, var(--fg) 10%, transparent); overflow: hidden;
+      }
+      .pt-sharp-prog-fill {
+        height: 100%; border-radius: inherit;
+        background: linear-gradient(90deg, #635bff 0%, #3b82f6 50%, #635bff 100%);
+        background-size: 200% 100%;
+        animation: ptSharpShimmer 1.6s linear infinite;
+        transition: width 260ms ease;
+      }
+      .pt-sharp-steps { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 11.5px; }
+      .pt-sharp-step { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+      .pt-sharp-step.done { color: var(--success); font-weight: 500; }
+      .pt-sharp-step.active { color: var(--primary); font-weight: 600; }
+      .pt-sharp-step-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; opacity: 0.7; }
+      .pt-sharp-grid {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+      }
+      @media (max-width: 860px) {
+        .pt-sharp-grid { grid-template-columns: 1fr; }
+      }
+      .pt-sharp-subcard {
+        padding: 11px 13px; border-radius: 10px; border: 1px solid var(--border);
+        background: color-mix(in srgb, var(--sec) 42%, var(--card));
+        display: flex; flex-direction: column; gap: 8px; min-width: 0;
+      }
+      .pt-sharp-subcard.alert {
+        border-color: color-mix(in srgb, var(--err) 45%, var(--border));
+        background: color-mix(in srgb, var(--err) 6%, var(--card));
+      }
+      .pt-sharp-subhead {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        font-size: 12px; font-weight: 600;
+      }
+      .pt-sharp-trend {
+        display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 500; color: var(--muted);
+      }
+      .pt-sharp-score-track {
+        height: 5px; border-radius: 9999px; background: color-mix(in srgb, var(--fg) 10%, transparent); overflow: hidden;
+      }
+      .pt-sharp-score-fill { height: 100%; border-radius: inherit; transition: width 220ms ease; }
+      .pt-sharp-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .pt-sharp-pill {
+        display: inline-flex; align-items: center; gap: 3.5px; height: 22px; padding: 0 7px;
+        border-radius: 9999px; font-size: 11px; font-weight: 500; border: 1px solid var(--border);
+        background: var(--sec); color: var(--fg); font-variant-numeric: tabular-nums;
+      }
+      .pt-sharp-pill.pass {
+        color: ${dark ? '#34d399' : '#047857'};
+        border-color: ${dark ? 'rgba(52,211,153,0.45)' : 'rgba(5,150,105,0.4)'};
+        background: ${dark ? 'rgba(16,185,129,0.14)' : 'rgba(16,185,129,0.1)'};
+      }
+      .pt-sharp-pill.fail {
+        color: ${dark ? '#f87171' : '#b91c1c'}; font-weight: 600;
+        border-color: ${dark ? 'rgba(248,113,113,0.5)' : 'rgba(220,38,38,0.45)'};
+        background: ${dark ? 'rgba(239,68,68,0.16)' : 'rgba(239,68,68,0.1)'};
+      }
+      .pt-sharp-ladder {
+        display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; align-items: start;
+      }
+      .pt-sharp-era {
+        display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; text-align: center;
+      }
+      .pt-sharp-era-bar {
+        width: 100%; height: 8px; border-radius: 9999px; box-sizing: border-box;
+        background: ${dark ? 'rgba(148,163,184,0.18)' : 'rgba(100,116,139,0.14)'};
+        border: 1px dashed ${dark ? 'rgba(148,163,184,0.38)' : 'rgba(100,116,139,0.35)'};
+      }
+      .pt-sharp-era.known .pt-sharp-era-bar {
+        background: linear-gradient(90deg, #4f46e5 0%, #6366f1 100%);
+        border: 1px solid #4f46e5;
+      }
+      .pt-sharp-era.wrong .pt-sharp-era-bar {
+        background: #dc2626;
+        border: 1px solid #b91c1c;
+      }
+      .pt-sharp-era-lbl {
+        font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap;
+        color: ${dark ? '#94a3b8' : '#64748b'};
+      }
+      .pt-sharp-era.known .pt-sharp-era-lbl { color: ${dark ? '#e2e8f0' : '#1e293b'}; font-weight: 600; }
+      .pt-sharp-era.wrong .pt-sharp-era-lbl { color: ${dark ? '#f87171' : '#b91c1c'}; font-weight: 600; }
+      .pt-sharp-legend {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+        font-size: 10.5px; color: ${dark ? '#94a3b8' : '#64748b'};
+      }
+      .pt-sharp-leg-items { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+      .pt-sharp-leg-dot {
+        display: inline-block; width: 8px; height: 8px; border-radius: 2px; vertical-align: middle; margin-right: 4px;
+      }
+      .pt-sharp-gen-banner {
+        display: flex; flex-direction: column; gap: 2px; padding: 7px 10px; border-radius: 8px;
+        font-size: 11.5px; line-height: 1.35; border: 1px solid var(--border);
+      }
+      .pt-sharp-gen-banner.matched {
+        border-color: ${dark ? 'rgba(52,211,153,0.38)' : 'rgba(5,150,105,0.32)'};
+        background: ${dark ? 'rgba(16,185,129,0.12)' : 'rgba(16,185,129,0.08)'};
+        color: ${dark ? '#a7f3d0' : '#065f46'};
+      }
+      .pt-sharp-gen-banner.routed-weak {
+        border-color: ${dark ? 'rgba(251,191,36,0.45)' : 'rgba(217,119,6,0.38)'};
+        background: ${dark ? 'rgba(245,158,11,0.14)' : 'rgba(245,158,11,0.1)'};
+        color: ${dark ? '#fde68a' : '#92400e'};
+      }
+      .pt-sharp-gen-banner.routed-legacy {
+        border-color: ${dark ? 'rgba(248,113,113,0.5)' : 'rgba(220,38,38,0.42)'};
+        background: ${dark ? 'rgba(239,68,68,0.16)' : 'rgba(239,68,68,0.09)'};
+        color: ${dark ? '#fecaca' : '#991b1b'};
+      }
+      .pt-sharp-gen-banner.invalid {
+        border-color: var(--border); background: var(--sec); color: var(--muted);
+      }
+      .pt-sharp-gen-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-weight: 600; }
+      .pt-sharp-idle {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        padding: 10px 12px; border-radius: 9px; border: 1px dashed var(--border);
+        background: color-mix(in srgb, var(--sec) 35%, transparent); font-size: 12px;
+      }
+      .pt-sharp-details {
+        border-top: 1px solid var(--border); padding-top: 12px;
+        display: flex; flex-direction: column; gap: 12px;
+      }
+      .pt-sharp-hist-row {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      }
+      .pt-sharp-hist-chip {
+        display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px;
+        border-radius: 8px; border: 1px solid var(--border);
+        background: color-mix(in srgb, var(--sec) 42%, var(--card));
+        font-size: 11px; font-variant-numeric: tabular-nums;
+      }
+      .pt-sharp-prev-wrap { opacity: 0.92; }
+      .pt-sharp-prev-wrap .pt-sharp-subcard { border-style: dashed; }
       .pt-bar-fill { height: 100%; border-radius: inherit; background: var(--primary); }
       .pt-grade {
         width: 54px; height: 54px; border-radius: 14px; display: grid; place-items: center;
@@ -783,7 +950,8 @@
         code_trace: L('sharpCheckCode'),
         state_math: L('sharpCheckMath'),
         constraint: L('sharpCheckRules'),
-        needle: L('sharpCheckNeedle')
+        needle: L('sharpCheckNeedle'),
+        code_fix: L('sharpCheckCodeFix')
       }[key] || key);
       const sharpModels = [...new Set([
         state?.activeSession?.model || '',
@@ -791,63 +959,243 @@
       ].filter(Boolean))].slice(0, 8);
       const sharpSelModel = ctx.sharpnessModel || '';
       const sharpHist = Array.isArray(sharp.history) ? sharp.history : [];
+      const sharpDetailsOpen = Boolean(ctx.sharpnessDetailsOpen);
+      const sharpMode = ctx.sharpnessMode === 'deep' ? 'deep' : 'fast';
+      const sharpRunState = sharp.runState || null;
+      const sharpStage = sharpRunState?.stage || (sharpRunning ? 'inferring' : '');
+      const sharpTrial = Math.max(1, Number(sharpRunState?.trial) || 1);
+      const sharpTotalTrials = Math.max(1, Number(sharpRunState?.totalTrials) || (sharpMode === 'deep' ? 3 : 1));
+      const sharpStartedAt = Number(sharpRunState?.startedAt || ctx.sharpnessStartedAt || 0);
+      const sharpElapsedSec = sharpRunning && sharpStartedAt > 0
+        ? Math.max(0.1, (Date.now() - sharpStartedAt) / 1000)
+        : 0;
+      const sharpBasePct = ((sharpTrial - 1) / sharpTotalTrials) * 100;
+      const sharpInnerPct = sharpStage === 'preparing'
+        ? 14
+        : (sharpStage === 'grading' ? 92 : Math.min(86, 20 + Math.round(sharpElapsedSec * 3.1)));
+      const sharpStagePct = Math.min(96, Math.round(sharpBasePct + (sharpInnerPct / 100) * (100 / sharpTotalTrials)));
+      const sharpPrevRun = sharpHist.length >= 2 ? sharpHist[sharpHist.length - 2] : null;
+      const sharpPrevDelta = sharpLatest && sharpPrevRun ? sharpLatest.score - sharpPrevRun.score : null;
       const sharpSpark = sharpHist.length >= 2
-        ? `<svg viewBox="0 0 110 22" width="110" height="22" style="color:${esc(sharpColor)};flex:none;"><path d="${sparkPath(sharpHist.map(h => h.score || 0), 110, 22, 3)}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`
+        ? `<span class="pt-sharp-trend"><span>${esc(L('sharpTrendLabel', { n: sharpHist.length }))}</span><svg viewBox="0 0 72 18" width="72" height="18" style="color:${esc(sharpColor)};flex:none;"><path d="${sparkPath(sharpHist.map(h => h.score || 0), 72, 18, 3)}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`
         : '';
       const sharpKnow = sharpLatest?.knowledge || null;
       const sharpDrift = sharpLatest?.drift || null;
-      const sharpEraSummary = sharpKnow?.items?.length
-        ? sharpKnow.items.map(it => `${it.era}:${it.status === 'known' ? '✓' : (it.status === 'wrong' ? '✕' : '–')}`).join(' · ')
-        : '';
+      const sharpStatsDrift = sharpLatest?.statsDrift || null;
+      const sharpStats = sharpLatest?.stats || null;
+      const sharpGen = sharpLatest?.generation || null;
       const sharpBankMeta = sharp.bankMeta || null;
-      const sharpKnowRowHtml = sharpKnow ? `
-        <div class="pt-sharp-pills" style="margin-top:2px;">
-          <span class="pt-tag pri" title="${esc(sharpEraSummary)}">${esc(L('sharpKnowledgeCutoff', { era: sharpKnow.estimatedCutoff || L('sharpKnowledgePre') }))} · ${sharpKnow.knownCount}/${sharpKnow.totalCount}</span>
-          <span class="pt-sharp-pill ${sharpKnow.trapPassed ? 'pass' : 'fail'}" title="${esc(sharpKnow.trapActual || '')}">${sharpKnow.trapPassed ? '✓ ' + esc(L('sharpTrapPass')) : '✕ ' + esc(L('sharpTrapFail', { act: String(sharpKnow.trapActual || '').slice(0, 20) }))}</span>
-          ${sharpKnow.usedTools ? `<span class="pt-tag warn">${esc(L('sharpUsedToolsWarn'))}</span>` : ''}
-          ${sharpDrift?.detected ? `<span class="pt-tag" style="color:var(--err);border-color:color-mix(in srgb,var(--err) 45%,transparent);background:color-mix(in srgb,var(--err) 12%,var(--card));font-weight:700;">⚠ ${esc(L('sharpDriftWarn', { base: sharpDrift.baselineCutoff || '--', cur: sharpDrift.currentCutoff || '--' }))}</span>` : ''}
+      const sharpVerdictText = v => ({
+        matched: L('sharpVerdictMatched'),
+        'effort-throttled': L('sharpVerdictEffort'),
+        'routed-legacy': L('sharpVerdictLegacy'),
+        'routed-weak': L('sharpVerdictWeak'),
+        invalid: L('sharpVerdictInvalid')
+      }[v] || '');
+      const sharpGenBannerHtml = sharpGen ? `
+        <div class="pt-sharp-gen-banner ${esc(sharpGen.verdict || 'matched')}">
+          <div class="pt-sharp-gen-head">
+            <span>${esc(L('sharpGenLabel'))}: ${esc(sharpGen.label || sharpGen.measuredCutoff || '--')}</span>
+            <span>${sharpGen.verdict === 'matched' ? '✓ ' : (sharpGen.verdict === 'routed-legacy' ? '⚠ ' : (sharpGen.verdict === 'routed-weak' || sharpGen.verdict === 'effort-throttled' ? '⚡ ' : ''))}${esc(sharpVerdictText(sharpGen.verdict))}</span>
+          </div>
+          ${sharpGen.verdict === 'routed-legacy' && sharpGen.expectedMinDate ? `<div style="font-size:11px;opacity:0.92;">${esc(L('sharpVerdictLegacyDetail', { model: sharpLatest?.model || 'default', exp: sharpGen.expectedMinDate, cur: sharpGen.measuredCutoff || L('sharpKnowledgePre') }))}</div>` : ''}
         </div>
       ` : '';
-      const sharpBankNoteHtml = sharpBankMeta?.verifiedAt
-        ? `<div class="pt-muted" style="font-size:11px;${sharpBankMeta.needsRefresh ? 'color:#d97706;' : 'opacity:0.8;'}">${esc(sharpBankMeta.needsRefresh ? L('sharpBankStale', { days: sharpBankMeta.staleDays }) : L('sharpBankVerified', { date: sharpBankMeta.verifiedAt }))}</div>`
-        : '';
-      const sharpCardHtml = s.overviewSharpnessCard !== false ? `
-        <div class="pt-sharp-card" style="border-left: 3px solid ${esc(sharpDrift?.detected ? '#ef4444' : sharpColor)};">
-          <div class="pt-sharp-left">
-            <div class="pt-sharp-badge" style="color:${esc(sharpColor)};background:color-mix(in srgb, ${esc(sharpColor)} 11%, var(--card));border-color:color-mix(in srgb, ${esc(sharpColor)} 36%, transparent);">
-              <span class="pt-sharp-lv">${sharpLatest ? `Lv.${sharpLatest.level}` : 'IQ'}</span>
-              <span class="pt-sharp-sc">${sharpLatest ? sharpLatest.score : '--'}</span>
-            </div>
-            <div style="min-width:0;">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span style="font-size:14px;font-weight:600;">${esc(L('sharpTitle'))}</span>
-                <span class="pt-tag" style="color:${esc(sharpColor)};border-color:color-mix(in srgb, ${esc(sharpColor)} 32%, transparent);background:color-mix(in srgb, ${esc(sharpColor)} 10%, var(--card));font-weight:600;">${esc(sharpLatest ? L(sharpLvKey) : L('sharpUntested'))}</span>
-                ${sharpDrift?.detected ? `<span class="pt-tag" style="color:var(--err);font-weight:700;">${esc(L('sharpDriftChip'))}</span>` : ''}
-              </div>
-              <div class="pt-muted" style="margin-top:3px;">${esc(sharpLatest
-                ? `${L('sharpMetaLine', { model: sharpLatest.model || 'default', passed: sharpLatest.passedCount, total: sharpLatest.totalCount, sec: ((sharpLatest.durationMs || 0) / 1000).toFixed(1) })}${sharp.avgScore7d != null ? ` · ${L('sharpAvgDelta', { avg: sharp.avgScore7d, delta: `${(sharp.deltaFromAvg ?? 0) >= 0 ? '+' : ''}${sharp.deltaFromAvg ?? 0}` })}` : ''}`
-                : L('sharpSubtitle'))}</div>
-            </div>
+      const sharpEraStatusLabel = st => st === 'known' ? L('sharpKnowKnown') : (st === 'wrong' ? L('sharpKnowWrong') : L('sharpKnowUnknown'));
+      const sharpStageIdx = sharpStage === 'preparing' ? 0 : (sharpStage === 'grading' ? 2 : 1);
+      const sharpProgressHtml = sharpRunning ? `
+        <div class="pt-sharp-progress-box">
+          <div class="pt-sharp-prog-head">
+            <span><strong>${esc(L(sharpStage === 'preparing' ? 'sharpStagePrep' : (sharpStage === 'grading' ? 'sharpStageGrade' : 'sharpStageInfer')))}</strong>${sharpTotalTrials > 1 ? ` <span class="pt-tag pri" style="margin-left:6px;">${esc(L('sharpTrialProgress', { cur: sharpTrial, total: sharpTotalTrials }))}</span>` : ''}</span>
+            <span class="pt-muted" id="pt-sharp-elapsed" style="font-variant-numeric:tabular-nums;">${esc(L('sharpElapsed', { sec: sharpElapsedSec.toFixed(1) }))}</span>
           </div>
-          <div class="pt-sharp-mid">
-            ${sharpLatest?.checks?.length ? `
-              <div class="pt-sharp-pills">
-                ${sharpLatest.checks.map(c => `<span class="pt-sharp-pill ${c.passed ? 'pass' : 'fail'}" title="${esc(L('sharpExpectedTip', { exp: c.expected, act: c.actual }))}">${c.passed ? '✓' : '✕'} ${esc(sharpCheckName(c.key))}</span>`).join('')}
-                ${!sharpLatest.jsonStrict ? `<span class="pt-tag warn">${esc(L('sharpStrictJsonWarn'))}</span>` : ''}
+          <div class="pt-sharp-prog-track"><div class="pt-sharp-prog-fill" id="pt-sharp-prog-fill" style="width:${sharpStagePct}%;"></div></div>
+          <div class="pt-sharp-steps">
+            ${[L('sharpStagePrep'), L('sharpStageInfer'), L('sharpStageGrade')].map((lbl, idx) => {
+              const cls = idx < sharpStageIdx ? 'done' : (idx === sharpStageIdx ? 'active' : '');
+              const icon = idx < sharpStageIdx ? '✓' : (idx === sharpStageIdx ? '<span class="pt-sharp-step-dot"></span>' : '○');
+              return `<span class="pt-sharp-step ${cls}">${icon}<span>${esc(lbl)}</span></span>`;
+            }).join('')}
+          </div>
+        </div>
+      ` : '';
+      const sharpTierNodes = Array.isArray(sharpKnow?.tierResults) && sharpKnow.tierResults.length
+        ? sharpKnow.tierResults.map(tr => ({
+            era: tr.era,
+            status: tr.knownCount > 0 ? 'known' : (tr.wrongCount > 0 ? 'wrong' : 'unknown'),
+            badge: tr.totalCount > 1 ? `${tr.knownCount}/${tr.totalCount}` : '',
+            tip: `${tr.era}: ${tr.knownCount}/${tr.totalCount} (${sharpEraStatusLabel(tr.knownCount > 0 ? 'known' : (tr.wrongCount > 0 ? 'wrong' : 'unknown'))})`
+          }))
+        : (sharpKnow?.items || []).map(it => ({
+            era: it.era,
+            status: it.status,
+            badge: '',
+            tip: `${it.era}: ${sharpEraStatusLabel(it.status)} (${it.actual || '--'})`
+          }));
+      const sharpLadderHtml = sharpTierNodes.length ? `
+        <div class="pt-sharp-ladder" style="grid-template-columns:repeat(${Math.max(1, sharpTierNodes.length)},minmax(0,1fr));">
+          ${sharpTierNodes.map(it => {
+            const cls = it.status === 'known' ? 'known' : (it.status === 'wrong' ? 'wrong' : 'unknown');
+            const sym = it.status === 'known' ? '✓' : (it.status === 'wrong' ? '✕' : '–');
+            return `<div class="pt-sharp-era ${cls}" title="${esc(it.tip)}"><div class="pt-sharp-era-bar"></div><span class="pt-sharp-era-lbl">${sym} ${esc(it.era)}${it.badge ? ` (${it.badge})` : ''}</span></div>`;
+          }).join('')}
+        </div>
+      ` : '';
+      const sharpTrapPassedCount = sharpKnow?.trapsPassed ?? (sharpKnow?.trapPassed ? 1 : 0);
+      const sharpTrapTotalCount = sharpKnow?.trapsTotal ?? 1;
+      const sharpEffortDropPct = sharpStatsDrift?.reasoningRatio != null ? Math.round((1 - sharpStatsDrift.reasoningRatio) * 100) : 0;
+      const sharpResultGridHtml = sharpLatest?.checks?.length ? `
+        <div class="${sharpRunning ? 'pt-sharp-prev-wrap' : ''}">
+          ${sharpRunning ? `<div class="pt-muted" style="font-size:11px;margin-bottom:6px;">${esc(L('sharpPrevCompare'))}</div>` : ''}
+          <div class="pt-sharp-grid">
+            <div class="pt-sharp-subcard">
+              <div class="pt-sharp-subhead">
+                <span>${esc(L('sharpSectionReasoning'))} · ${sharpLatest.passedCount}/${sharpLatest.totalCount}</span>
                 ${sharpSpark}
               </div>
-              ${sharpKnowRowHtml}
-            ` : `<div class="pt-muted">${esc(L('sharpUntestedHint'))}</div>`}
-            ${sharpBankNoteHtml}
-            ${ctx.sharpnessError ? `<div style="font-size:11.5px;color:var(--err);">${esc(L('sharpErrPrefix', { err: ctx.sharpnessError }))}</div>` : ''}
+              <div class="pt-sharp-score-track"><div class="pt-sharp-score-fill" style="width:${Math.max(0, Math.min(100, sharpLatest.score || 0))}%;background:${esc(sharpColor)};"></div></div>
+              <div class="pt-sharp-pills">
+                ${sharpLatest.checks.map(c => {
+                  const label = c.key === 'code_fix' && c.hiddenTotal
+                    ? `${sharpCheckName(c.key)} ${c.hiddenPassed}/${c.hiddenTotal}`
+                    : sharpCheckName(c.key);
+                  return `<span class="pt-sharp-pill ${c.passed ? 'pass' : 'fail'}" title="${esc(L('sharpExpectedTip', { exp: c.expected, act: c.actual }))}">${c.passed ? '✓' : '✕'} ${esc(label)}</span>`;
+                }).join('')}
+                ${!sharpLatest.jsonStrict ? `<span class="pt-tag warn">${esc(L('sharpStrictJsonWarn'))}</span>` : ''}
+              </div>
+              <div class="pt-sharp-meta-bar">
+                <span>${esc(L('sharpTokenBudget', { out: sharpLatest.usage?.outputTokens ?? 0, think: sharpLatest.usage?.reasoningTokens ?? 0 }))}</span>
+                <span style="display:inline-flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  ${sharpStatsDrift?.effortThrottled ? `<span class="pt-tag warn" style="font-weight:600;">⚡ ${esc(L('sharpEffortDrop', { pct: sharpEffortDropPct }))}</span>` : ''}
+                  ${sharpStatsDrift?.scoreDrift ? `<span class="pt-tag" style="color:var(--err);font-weight:600;">⚠ ${esc(L('sharpCusumDrift'))}</span>` : (sharpStatsDrift?.baselineRuns >= 2 ? `<span style="color:${dark ? '#34d399' : '#047857'};">✓ ${esc(L('sharpCusumStable'))}</span>` : '')}
+                </span>
+              </div>
+              ${sharpStats?.trials > 1 ? `<div class="pt-muted" style="font-size:10.5px;">${esc(L('sharpDeepStats', { med: sharpStats.median, ci: sharpStats.ci95Half, stab: sharpStats.stabilityPercent }))}</div>` : ''}
+            </div>
+            <div class="pt-sharp-subcard ${sharpDrift?.detected || sharpGen?.verdict === 'routed-legacy' ? 'alert' : ''}">
+              <div class="pt-sharp-subhead">
+                <span>${esc(L('sharpSectionKnowledge'))}</span>
+                ${sharpKnow ? `<span class="pt-tag pri">${esc(L('sharpKnowledgeCutoff', { era: sharpKnow.estimatedCutoff || L('sharpKnowledgePre') }))} · ${sharpKnow.knownCount}/${sharpKnow.totalCount}</span>` : ''}
+              </div>
+              ${sharpGenBannerHtml}
+              ${sharpLadderHtml}
+              <div class="pt-sharp-legend">
+                <span class="pt-sharp-leg-items">
+                  <span><i class="pt-sharp-leg-dot" style="background:#4f46e5;"></i>${esc(L('sharpLegendKnown'))}</span>
+                  <span><i class="pt-sharp-leg-dot" style="background:${dark ? 'rgba(148,163,184,0.22)' : 'rgba(100,116,139,0.16)'};border:1px dashed ${dark ? 'rgba(148,163,184,0.45)' : 'rgba(100,116,139,0.4)'};"></i>${esc(L('sharpLegendCutoff'))}</span>
+                  <span><i class="pt-sharp-leg-dot" style="background:#dc2626;"></i>${esc(L('sharpLegendWrong'))}</span>
+                </span>
+                ${sharpBankMeta?.verifiedAt ? `<span style="${sharpBankMeta.needsRefresh ? 'color:#d97706;' : ''}">${esc(sharpBankMeta.needsRefresh ? L('sharpBankStale', { days: sharpBankMeta.staleDays }) : L('sharpBankVerified', { date: sharpBankMeta.verifiedAt }))}</span>` : ''}
+              </div>
+              <div class="pt-sharp-pills">
+                ${sharpKnow ? `<span class="pt-sharp-pill ${sharpKnow.trapPassed ? 'pass' : 'fail'}" title="${esc(sharpKnow.trapActual || '')}">${sharpKnow.trapPassed ? '✓ ' : '✕ '}${esc(L('sharpTrapsPassed', { p: sharpTrapPassedCount, t: sharpTrapTotalCount }))}</span>` : ''}
+                ${sharpKnow?.calibrationScore != null ? `<span class="pt-sharp-pill ${sharpKnow.calibrationScore >= 90 ? 'pass' : (sharpKnow.calibrationScore < 75 ? 'fail' : '')}">${esc(L('sharpCalibration', { pct: sharpKnow.calibrationScore }))}</span>` : ''}
+                ${sharpKnow?.usedTools ? `<span class="pt-tag warn">${esc(L('sharpUsedToolsWarn'))}</span>` : ''}
+                ${sharpDrift?.detected ? `<span class="pt-tag" style="color:var(--err);border-color:color-mix(in srgb,var(--err) 45%,transparent);background:color-mix(in srgb,var(--err) 12%,var(--card));font-weight:700;">⚠ ${esc(L('sharpDriftWarn', { base: sharpDrift.baselineCutoff || '--', cur: sharpDrift.currentCutoff || '--' }))}</span>` : ''}
+              </div>
+            </div>
           </div>
-          <div class="pt-sharp-right">
-            <select class="pt-field" id="pt-sharp-model" style="max-width:165px;" ${sharpRunning ? 'disabled' : ''}>
-              <option value="" ${sharpSelModel === '' ? 'selected' : ''}>${esc(L('sharpModelAuto'))}</option>
-              ${sharpModels.map(m => `<option value="${esc(m)}" ${sharpSelModel === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}
-            </select>
-            <button type="button" class="pt-btn primary" id="pt-sharp-run" ${sharpRunning ? 'disabled' : ''}>${ICONS.bolt || ''}<span>${esc(sharpRunning ? L('sharpRunning') : L('sharpRunBtn'))}</span></button>
+        </div>
+      ` : '';
+      const sharpDetailsHtml = sharpDetailsOpen && sharpLatest ? `
+        <div class="pt-sharp-details">
+          <div class="pt-sharp-grid">
+            <div class="pt-table-wrap">
+              <table>
+                <thead><tr><th>${esc(L('sharpDetailColTask'))}</th><th class="num">${esc(L('sharpDetailColExpected'))}</th><th class="num">${esc(L('sharpDetailColActual'))}</th><th class="num">${esc(L('sharpDetailColStatus'))}</th></tr></thead>
+                <tbody>
+                  ${(sharpLatest.checks || []).map(c => `<tr>
+                    <td>${esc(sharpCheckName(c.key))}</td>
+                    <td class="num"><code>${esc(c.expected)}</code></td>
+                    <td class="num"><code>${esc(c.actual)}</code></td>
+                    <td class="num" style="color:${c.passed ? 'var(--success)' : (c.earned > 0 ? '#d97706' : 'var(--err)')};font-weight:600;">+${c.earned ?? (c.passed ? c.weight : 0)}/${c.weight}</td>
+                  </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+            ${sharpKnow ? `
+              <div class="pt-table-wrap">
+                <table>
+                  <thead><tr><th>Era</th><th>${esc(L('sharpDetailColActual'))}</th><th class="num">${esc(L('sharpDetailColStatus'))}</th></tr></thead>
+                  <tbody>
+                    ${(sharpKnow.items || []).map(it => `<tr>
+                      <td>${esc(it.era)}</td>
+                      <td>${esc(String(it.actual || '--').slice(0, 28))}</td>
+                      <td class="num" style="color:${it.status === 'known' ? 'var(--success)' : (it.status === 'wrong' ? 'var(--err)' : 'var(--muted)')};font-weight:600;">${esc(sharpEraStatusLabel(it.status))}</td>
+                    </tr>`).join('')}
+                    ${(sharpKnow.trapItems?.length ? sharpKnow.trapItems : [{ id: 'Trap', passed: sharpKnow.trapPassed, actual: sharpKnow.trapActual }]).map((tp, idx) => `<tr>
+                      <td>Trap ${idx + 1}</td>
+                      <td>${esc(String(tp.actual || '--').slice(0, 28))}</td>
+                      <td class="num" style="color:${tp.passed ? 'var(--success)' : 'var(--err)'};font-weight:600;">${esc(tp.passed ? L('sharpTrapPass') : '✕')}</td>
+                    </tr>`).join('')}
+                  </tbody>
+                </table>
+              </div>
+            ` : ''}
           </div>
+          ${sharpHist.length > 0 ? `
+            <div>
+              <div class="pt-muted" style="font-size:11px;margin-bottom:6px;">${esc(L('sharpHistoryTitle'))}</div>
+              <div class="pt-sharp-hist-row">
+                ${[...sharpHist].reverse().slice(0, 5).map(h => {
+                  const hc = h.color || '#64748b';
+                  const d = new Date(h.ts || Date.now());
+                  const tsStr = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                  const mBadge = h.mode === 'deep' ? '3×' : '1×';
+                  return `<span class="pt-sharp-hist-chip">
+                    <span class="pt-muted">${tsStr}</span>
+                    <span class="pt-tag" style="padding:0 4px;font-size:10px;">${mBadge}</span>
+                    <strong style="color:${esc(hc)};">Lv.${h.level} · ${h.score}</strong>
+                    ${h.knowledge?.estimatedCutoff ? `<span>${esc(h.knowledge.estimatedCutoff)}</span>` : ''}
+                    ${h.knowledge?.calibrationScore != null ? `<span class="pt-muted">${h.knowledge.calibrationScore}%</span>` : ''}
+                    <span class="pt-muted">${((h.durationMs || 0) / 1000).toFixed(1)}s</span>
+                  </span>`;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      ` : '';
+      const sharpCardHtml = s.overviewSharpnessCard !== false ? `
+        <div class="pt-sharp-card" style="border-left: 3px solid ${esc(sharpDrift?.detected || sharpGen?.verdict === 'routed-legacy' ? '#ef4444' : (sharpRunning ? '#635bff' : sharpColor))};">
+          <div class="pt-sharp-top">
+            <div class="pt-sharp-left">
+              <div class="pt-sharp-badge ${sharpRunning ? 'busy' : ''}" style="color:${esc(sharpRunning ? '#635bff' : sharpColor)};background:color-mix(in srgb, ${esc(sharpRunning ? '#635bff' : sharpColor)} 11%, var(--card));border-color:color-mix(in srgb, ${esc(sharpRunning ? '#635bff' : sharpColor)} 36%, transparent);">
+                <span class="pt-sharp-lv">${sharpRunning ? 'RUN' : (sharpLatest ? `Lv.${sharpLatest.level}` : 'IQ')}</span>
+                <span class="pt-sharp-sc">${sharpRunning ? '…' : (sharpLatest ? sharpLatest.score : '--')}</span>
+              </div>
+              <div style="min-width:0;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  <span style="font-size:14px;font-weight:600;">${esc(L('sharpTitle'))}</span>
+                  <span class="pt-tag" style="color:${esc(sharpRunning ? '#635bff' : sharpColor)};border-color:color-mix(in srgb, ${esc(sharpRunning ? '#635bff' : sharpColor)} 32%, transparent);background:color-mix(in srgb, ${esc(sharpRunning ? '#635bff' : sharpColor)} 10%, var(--card));font-weight:600;">${esc(sharpRunning ? L('sharpStateRunning') : (sharpLatest ? L(sharpLvKey) : L('sharpStateIdle')))}</span>
+                  ${sharpGen?.verdict === 'routed-legacy' && !sharpRunning ? `<span class="pt-tag" style="color:${dark ? '#fca5a5' : '#b91c1c'};border-color:${dark ? 'rgba(248,113,113,0.5)' : 'rgba(220,38,38,0.45)'};background:${dark ? 'rgba(239,68,68,0.16)' : 'rgba(239,68,68,0.1)'};font-weight:700;">⚠ ${esc(L('sharpVerdictLegacy'))}</span>` : ''}
+                  ${sharpGen?.verdict === 'effort-throttled' && !sharpRunning ? `<span class="pt-tag" style="color:${dark ? '#fcd34d' : '#92400e'};border-color:${dark ? 'rgba(251,191,36,0.5)' : 'rgba(217,119,6,0.42)'};background:${dark ? 'rgba(245,158,11,0.16)' : 'rgba(245,158,11,0.1)'};font-weight:600;">⚡ ${esc(L('sharpVerdictEffort'))}</span>` : ''}
+                  ${sharpGen?.verdict === 'routed-weak' && !sharpRunning ? `<span class="pt-tag" style="color:${dark ? '#fcd34d' : '#92400e'};border-color:${dark ? 'rgba(251,191,36,0.5)' : 'rgba(217,119,6,0.42)'};background:${dark ? 'rgba(245,158,11,0.16)' : 'rgba(245,158,11,0.1)'};font-weight:600;">⚡ ${esc(L('sharpVerdictWeak'))}</span>` : ''}
+                  ${sharpDrift?.detected && !sharpRunning ? `<span class="pt-tag" style="color:var(--err);font-weight:700;">${esc(L('sharpDriftChip'))}</span>` : ''}
+                  ${sharpPrevDelta !== null && !sharpRunning ? `<span class="pt-muted" style="font-size:11px;font-variant-numeric:tabular-nums;">${sharpPrevDelta >= 0 ? `+${sharpPrevDelta}` : sharpPrevDelta} vs prev</span>` : ''}
+                </div>
+                <div class="pt-muted" style="margin-top:3px;">${esc(sharpLatest
+                  ? `${L('sharpMetaLine', { model: sharpLatest.model || 'default', passed: sharpLatest.passedCount, total: sharpLatest.totalCount, sec: ((sharpLatest.durationMs || 0) / 1000).toFixed(1) })}${sharp.avgScore7d != null ? ` · ${L('sharpAvgDelta', { avg: sharp.avgScore7d, delta: `${(sharp.deltaFromAvg ?? 0) >= 0 ? '+' : ''}${sharp.deltaFromAvg ?? 0}` })}` : ''}${sharpLatest.mode === 'deep' ? ' · 3×' : ''}`
+                  : L('sharpSubtitle'))}</div>
+              </div>
+            </div>
+            <div class="pt-sharp-right">
+              <div class="pt-sharp-mode" role="group">
+                <button type="button" data-sharp-mode="fast" aria-pressed="${sharpMode === 'fast'}" title="${esc(L('sharpModeFastTip'))}" ${sharpRunning ? 'disabled' : ''}>${esc(L('sharpModeFast'))}</button>
+                <button type="button" data-sharp-mode="deep" aria-pressed="${sharpMode === 'deep'}" title="${esc(L('sharpModeDeepTip'))}" ${sharpRunning ? 'disabled' : ''}>${esc(L('sharpModeDeep'))}</button>
+              </div>
+              <select class="pt-field" id="pt-sharp-model" style="max-width:155px;" ${sharpRunning ? 'disabled' : ''}>
+                <option value="" ${sharpSelModel === '' ? 'selected' : ''}>${esc(L('sharpModelAuto'))}</option>
+                ${sharpModels.map(m => `<option value="${esc(m)}" ${sharpSelModel === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+              </select>
+              <button type="button" class="pt-btn primary" id="pt-sharp-run" ${sharpRunning ? 'disabled' : ''}>${ICONS.bolt || ''}<span>${esc(sharpRunning ? L('sharpRunning') : L('sharpRunBtn'))}</span></button>
+              ${sharpLatest ? `<button type="button" class="pt-btn" id="pt-sharp-details-btn" aria-expanded="${sharpDetailsOpen}">${esc(sharpDetailsOpen ? L('sharpDetailsHide') : L('sharpDetailsShow'))} ${sharpDetailsOpen ? '▴' : '▾'}</button>` : ''}
+            </div>
+          </div>
+          ${sharpProgressHtml}
+          ${sharpLatest ? sharpResultGridHtml : (!sharpRunning ? `<div class="pt-sharp-idle"><span class="pt-muted">${esc(L('sharpPreAuditSummary'))}</span>${sharpBankMeta?.verifiedAt ? `<span class="pt-muted" style="font-size:11px;${sharpBankMeta.needsRefresh ? 'color:#d97706;' : ''}">${esc(sharpBankMeta.needsRefresh ? L('sharpBankStale', { days: sharpBankMeta.staleDays }) : L('sharpBankVerified', { date: sharpBankMeta.verifiedAt }))}</span>` : ''}</div>` : '')}
+          ${ctx.sharpnessError ? `<div style="font-size:11.5px;color:var(--err);">${esc(L('sharpErrPrefix', { err: ctx.sharpnessError }))}</div>` : ''}
+          ${sharpDetailsHtml}
         </div>
       ` : '';
 
@@ -1755,9 +2103,17 @@
     shadow.getElementById('pt-sharp-model')?.addEventListener('change', e => {
       ctx.onSharpnessModelChange?.(e.target.value || '');
     });
+    for (const b of shadow.querySelectorAll('[data-sharp-mode]')) {
+      b.addEventListener('click', () => {
+        ctx.onSharpnessModeChange?.(b.getAttribute('data-sharp-mode') || 'fast');
+      });
+    }
     shadow.getElementById('pt-sharp-run')?.addEventListener('click', () => {
       const m = shadow.getElementById('pt-sharp-model')?.value || '';
-      void ctx.onRunSharpnessProbe?.(m);
+      void ctx.onRunSharpnessProbe?.(m, ctx.sharpnessMode === 'deep' ? 'deep' : 'fast');
+    });
+    shadow.getElementById('pt-sharp-details-btn')?.addEventListener('click', () => {
+      ctx.onToggleSharpnessDetails?.();
     });
 
     // Insights, Swarm, Worklog, Prompt Vault, Sound & Notification bindings

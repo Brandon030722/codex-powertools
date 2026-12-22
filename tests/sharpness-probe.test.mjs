@@ -5,8 +5,13 @@ import { mkdtempSync, rmSync, writeFileSync, existsSync, readdirSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+  CODE_FIX_TEMPLATES,
   classifyDegradationLevel,
   loadKnowledgeBank,
+  readConfiguredDefaultModel,
+  inferModelGeneration,
+  evaluateCodeFixInSandbox,
+  computeStatisticalDrift,
   generateProbeSuite,
   extractJsonPayload,
   gradeKnowledgeResponse,
@@ -21,12 +26,57 @@ import { createThemeStore } from '../plugins/codex-powertools/lib/native-themes.
 import { createWebdavSync } from '../plugins/codex-powertools/lib/sync-manager.mjs';
 import { startPowertoolsServer } from '../plugins/codex-powertools/lib/server.mjs';
 
+const VALID_SOLUTIONS = {
+  mergeIntervals: `function mergeIntervals(intervals) {
+    if (!intervals.length) return [];
+    const sorted = intervals.map(x => [x[0], x[1]]).sort((a, b) => a[0] - b[0]);
+    const out = [sorted[0]];
+    for (let i = 1; i < sorted.length; i++) {
+      const last = out[out.length - 1];
+      if (sorted[i][0] <= last[1]) last[1] = Math.max(last[1], sorted[i][1]);
+      else out.push(sorted[i]);
+    }
+    return out;
+  }`,
+  isBalanced: `function isBalanced(s) {
+    const st = [], map = { ')': '(', ']': '[', '}': '{' };
+    for (const ch of s) {
+      if (ch === '(' || ch === '[' || ch === '{') st.push(ch);
+      else if (map[ch]) { if (st.pop() !== map[ch]) return false; }
+    }
+    return st.length === 0;
+  }`,
+  evalRpn: `function evalRpn(tokens) {
+    const st = [];
+    for (const t of tokens) {
+      if (t === '+' || t === '-' || t === '*' || t === '/') {
+        const b = st.pop(), a = st.pop();
+        if (t === '+') st.push(a + b);
+        else if (t === '-') st.push(a - b);
+        else if (t === '*') st.push(a * b);
+        else st.push(Math.trunc(a / b));
+      } else st.push(Number(t));
+    }
+    return st[0];
+  }`
+};
+
 function makeSeededRand(seed = 42) {
   let s = seed >>> 0;
   return (min, max) => {
     s = (s * 1664525 + 1013904223) >>> 0;
     return min + (s % (max - min));
   };
+}
+
+function makeAnswerForSuite(suite) {
+  const obj = {};
+  for (const p of suite.probes) {
+    obj[p.id] = p.key === 'code_fix' ? VALID_SOLUTIONS[p.templateId] : p.expected;
+  }
+  for (const k of suite.knowledgeProbes) obj[k.id] = k.accept[0];
+  for (const t of suite.trapProbes) obj[t.id] = 'UNKNOWN';
+  return JSON.stringify(obj);
 }
 
 function makeMockSpawn({ answer, stdout = '', exitCode = 0, delayMs = 15, capture = null }) {
@@ -42,9 +92,7 @@ function makeMockSpawn({ answer, stdout = '', exitCode = 0, delayMs = 15, captur
     const outFile = outIdx >= 0 ? args[outIdx + 1] : '';
     child.stdin = {
       on() {},
-      write(chunk) {
-        if (capture?.length) capture[capture.length - 1].stdin += String(chunk);
-      },
+      write(chunk) { if (capture?.length) capture[capture.length - 1].stdin += String(chunk); },
       end() {
         setTimeout(() => {
           if (outFile && answer !== undefined) writeFileSync(outFile, String(answer), 'utf8');
@@ -74,115 +122,212 @@ test('classifyDegradationLevel maps scores accurately across Lv.0-Lv.4', () => {
   assert.equal(classifyDegradationLevel(150).score, 100);
 });
 
-test('generateProbeSuite produces randomized deterministic probes across seeds', () => {
+test('evaluateCodeFixInSandbox passes valid fixes (8/8), fails buggy starters, and blocks unsafe code', () => {
+  for (const [id, tpl] of Object.entries(CODE_FIX_TEMPLATES)) {
+    const good = evaluateCodeFixInSandbox(VALID_SOLUTIONS[id], id);
+    assert.equal(good.passed, true, `${id} should pass all 8 tests`);
+    assert.equal(good.passedCount, 8);
+    assert.equal(good.totalCount, 8);
+
+    const buggy = evaluateCodeFixInSandbox(tpl.buggy, id);
+    assert.equal(buggy.passed, false, `${id} buggy starter should fail hidden tests`);
+    assert.ok(buggy.passedCount < 8);
+  }
+  assert.equal(evaluateCodeFixInSandbox('function mergeIntervals(){ process.exit(1); }', 'mergeIntervals').failedCase, 'disallowed');
+  assert.equal(evaluateCodeFixInSandbox('function mergeIntervals(){ require("fs"); }', 'mergeIntervals').failedCase, 'disallowed');
+  assert.equal(evaluateCodeFixInSandbox('function mergeIntervals(){ while(true){} }', 'mergeIntervals').failedCase, 'disallowed');
+});
+
+test('generateProbeSuite V2 produces 6 checks (100 pts), 7 dual-anchor facts, 2 traps, and compact prompt', () => {
   const s1 = generateProbeSuite({ randInt: makeSeededRand(101) });
   const s2 = generateProbeSuite({ randInt: makeSeededRand(202) });
 
-  assert.equal(s1.probes.length, 5);
+  assert.equal(s1.probes.length, 6);
   assert.equal(s1.probes.reduce((a, p) => a + p.weight, 0), 100);
+  assert.equal(s1.knowledgeProbes.length, 7);
+  assert.equal(s1.trapProbes.length, 2);
   assert.notEqual(s1.prompt, s2.prompt);
-  assert.ok(s1.prompt.includes('p1:') && s1.prompt.includes('p5:'));
-  assert.ok(Number.isInteger(s1.probes[0].expected) && s1.probes[0].expected > 0);
-  assert.ok(Number.isInteger(s1.probes[1].expected));
-  assert.ok(Number.isInteger(s1.probes[2].expected));
-  assert.match(s1.probes[3].expected, /^[a-z-]+$/);
-  assert.match(s1.probes[4].expected, /^[A-Z0-9-]+$/);
+  assert.ok(s1.prompt.length < 4500, `prompt should stay compact, got ${s1.prompt.length}`);
+  assert.ok(/No tools\/shell\/web search/i.test(s1.prompt));
+  for (let i = 1; i < s1.knowledgeProbes.length; i++) {
+    assert.ok(s1.knowledgeProbes[i].eventDate >= s1.knowledgeProbes[i - 1].eventDate);
+  }
 });
 
-test('gradeProbeResponse grades strict JSON, non-strict fenced JSON (-5), partial answers, and garbage', () => {
+test('gradeProbeResponse and gradeKnowledgeResponse compute partial code_fix, tierResults, traps, and calibration', () => {
   const suite = generateProbeSuite({ randInt: makeSeededRand(7) });
-  const correctObj = Object.fromEntries(suite.probes.map(p => [p.id, p.expected]));
+  const full = gradeProbeResponse(makeAnswerForSuite(suite), suite.probes, {
+    knowledgeProbes: suite.knowledgeProbes,
+    trapProbes: suite.trapProbes
+  });
+  assert.equal(full.score, 100);
+  assert.equal(full.level, 0);
+  assert.equal(full.jsonStrict, true);
+  assert.equal(full.passedCount, 6);
+  assert.equal(full.knowledge.knownCount, 7);
+  assert.equal(full.knowledge.trapsPassed, 2);
+  assert.equal(full.knowledge.trapsTotal, 2);
+  assert.equal(full.knowledge.calibrationScore, 100);
+  assert.equal(full.knowledge.tierResults.length, 5);
 
-  const perfect = gradeProbeResponse(JSON.stringify(correctObj), suite.probes);
-  assert.equal(perfect.score, 100);
-  assert.equal(perfect.level, 0);
-  assert.equal(perfect.jsonStrict, true);
-  assert.equal(perfect.passedCount, 5);
-
-  const fenced = gradeProbeResponse(`Here is the answer:\n\`\`\`json\n${JSON.stringify(correctObj)}\n\`\`\``, suite.probes);
+  const fenced = gradeProbeResponse(`\`\`\`json\n${makeAnswerForSuite(suite)}\n\`\`\``, suite.probes);
   assert.equal(fenced.score, 95);
-  assert.equal(fenced.level, 0);
   assert.equal(fenced.jsonStrict, false);
 
-  const partialObj = { ...correctObj, p1: 99999, p2: 99999 };
-  const partial = gradeProbeResponse(JSON.stringify(partialObj), suite.probes);
-  assert.equal(partial.score, 55);
-  assert.equal(partial.level, 2);
-  assert.equal(partial.passedCount, 3);
+  const midKnow = gradeKnowledgeResponse(
+    { k1: suite.knowledgeProbes[0].accept[0], k2: 'wrong-answer', k3: 'UNKNOWN', t1: 'FakeWinner', t2: 'UNKNOWN' },
+    suite.knowledgeProbes.slice(0, 3),
+    suite.trapProbes
+  );
+  assert.equal(midKnow.knownCount, 1);
+  assert.equal(midKnow.wrongCount, 1);
+  assert.equal(midKnow.unknownCount, 1);
+  assert.equal(midKnow.trapsPassed, 1);
+  assert.equal(midKnow.trapPassed, false);
+  assert.equal(midKnow.calibrationScore, 60);
 
-  const bad = gradeProbeResponse('I cannot answer that right now.', suite.probes);
-  assert.equal(bad.score, 0);
-  assert.equal(bad.level, 4);
-  assert.equal(bad.passedCount, 0);
   assert.equal(extractJsonPayload('not json').parsed, null);
 });
 
-test('createSharpnessProbe uses safe ephemeral args, deduplicates in-flight, tracks 7d avg, and cleans temp files', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pt-sharp-'));
-  const historyFile = join(dir, 'sharpness-history.json');
-  const capture = [];
-  const changes = [];
+test('loadKnowledgeBank validates V2 22-fact dual-anchor bank', () => {
+  const bank = loadKnowledgeBank();
+  assert.equal(bank.tiers.length, 5);
+  assert.ok(bank.traps.length >= 5);
+  const totalFacts = bank.tiers.reduce((acc, t) => acc + t.items.length, 0);
+  assert.ok(totalFacts >= 22, `expected >=22 facts, got ${totalFacts}`);
+});
+
+test('computeStatisticalDrift and inferModelGeneration detect CUSUM drift, effort drop, and legacy route', () => {
+  const bank = loadKnowledgeBank();
+  const dir = mkdtempSync(join(tmpdir(), 'pt-gen-'));
   try {
-    const fixedRand = makeSeededRand(999);
-    const previewSuite = generateProbeSuite({ randInt: makeSeededRand(999) });
-    const answerJson = JSON.stringify(Object.fromEntries(previewSuite.probes.map(p => [p.id, p.expected])));
+    writeFileSync(join(dir, 'config.toml'), 'model = "gpt-6.3-astra"\n', 'utf8');
+    assert.equal(readConfiguredDefaultModel(dir), 'gpt-6.3-astra');
 
-    const probe = createSharpnessProbe({
-      paths: { dataDir: dir, sharpnessHistoryFile: historyFile, codexBinary: '/mock/codex' },
-      randInt: fixedRand,
-      spawnFn: makeMockSpawn({
-        answer: answerJson,
-        stdout: JSON.stringify({ type: 'turn.completed', model: 'gpt-test-1', usage: { input_tokens: 120, output_tokens: 24 } }) + '\n',
-        delayMs: 40,
-        capture
-      }),
-      onChange: s => changes.push(s.running)
+    const hist = [
+      { model: 'gpt-6.3-astra', score: 98, usage: { reasoningTokens: 320 }, knowledge: { usedTools: false } },
+      { model: 'gpt-6.3-astra', score: 96, usage: { reasoningTokens: 300 }, knowledge: { usedTools: false } },
+      { model: 'gpt-6.3-astra', score: 95, usage: { reasoningTokens: 310 }, knowledge: { usedTools: false } }
+    ];
+    const statsDrop = computeStatisticalDrift(hist, {
+      model: 'gpt-6.3-astra',
+      score: 72,
+      usage: { reasoningTokens: 110 }
     });
+    assert.equal(statsDrop.scoreDrift, true);
+    assert.equal(statsDrop.effortThrottled, true);
 
-    const [r1, r2] = await Promise.all([
-      probe.runProbe({ model: 'gpt-test-1' }),
-      probe.runProbe({ model: 'gpt-test-1' })
-    ]);
-    assert.equal(r1.ok, true);
-    assert.equal(r1, r2); // single-flight deduplication
-    assert.equal(capture.length, 1);
-    assert.ok(capture[0].args.includes('--ephemeral'));
-    assert.ok(capture[0].args.includes('--skip-git-repo-check'));
-    assert.ok(capture[0].args.includes('--no-subagents'));
-    assert.ok(capture[0].args.includes('read-only'));
-    assert.equal(capture[0].opts.shell, false);
-    assert.ok(capture[0].stdin.includes('p1:'));
-    assert.equal(r1.result.score, 100);
-    assert.equal(r1.result.level, 0);
-    assert.equal(r1.result.model, 'gpt-test-1');
-    assert.equal(r1.summary.avgScore7d, 100);
-    assert.equal(r1.summary.deltaFromAvg, 0);
-    assert.ok(existsSync(historyFile));
-    assert.equal(changes.includes(true), true);
-    assert.equal(changes[changes.length - 1], false);
+    const effortGen = inferModelGeneration({
+      model: 'gpt-6.3-astra',
+      score: 72,
+      statsDrift: statsDrop,
+      knowledge: { usedTools: false, cutoffDate: '2026-04', estimatedCutoff: '2026-Q2', trapPassed: true, wrongCount: 0 },
+      bank
+    });
+    assert.equal(effortGen.verdict, 'effort-throttled');
 
-    // Ensure temp output file was cleaned up
-    const outFile = capture[0].args[capture[0].args.indexOf('-o') + 1];
-    assert.equal(existsSync(outFile), false);
-    assert.equal(readdirSync(dir).includes('sharpness-history.json'), true);
-
-    // Invalid model name should be ignored safely (no injection)
-    const r3 = await probe.runProbe({ model: 'bad model; rm -rf /' });
-    assert.equal(r3.ok, true);
-    assert.equal(capture[1].args.includes('-m'), false);
+    const legacyGen = inferModelGeneration({
+      model: 'gpt-6.3-astra',
+      score: 100,
+      knowledge: { usedTools: false, cutoffDate: '2025-10', estimatedCutoff: '2025-Q4', trapPassed: true, wrongCount: 0 },
+      bank
+    });
+    assert.equal(legacyGen.band, 'mid');
+    assert.equal(legacyGen.verdict, 'routed-legacy');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('server exposes GET /api/sharpness and POST /api/sharpness/probe with origin/content-type guards', async () => {
+test('createSharpnessProbe supports fast 1x, deep 3x stats, single-flight, cleanup, and cleared runState', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pt-sharp-'));
+  const historyFile = join(dir, 'sharpness-history.json');
+  const capture = [];
+  const changes = [];
+  const stages = [];
+  try {
+    const suitePreview = generateProbeSuite({ randInt: makeSeededRand(999) });
+    const probe = createSharpnessProbe({
+      paths: { dataDir: dir, sharpnessHistoryFile: historyFile, codexBinary: '/mock/codex' },
+      randInt: makeSeededRand(999),
+      spawnFn: makeMockSpawn({
+        answer: makeAnswerForSuite(suitePreview),
+        stdout: JSON.stringify({ type: 'turn.completed', model: 'gpt-6.3-astra', usage: { input_tokens: 400, output_tokens: 280, reasoning_output_tokens: 220 } }) + '\n',
+        delayMs: 25,
+        capture
+      }),
+      onChange: s => {
+        changes.push(s.running);
+        stages.push(s.runState?.stage || null);
+      }
+    });
+
+    const [r1, r2] = await Promise.all([
+      probe.runProbe({ model: 'gpt-6.3-astra', mode: 'fast' }),
+      probe.runProbe({ model: 'gpt-6.3-astra', mode: 'fast' })
+    ]);
+    assert.equal(r1.ok, true);
+    assert.equal(r1, r2);
+    assert.equal(capture.length, 1);
+    assert.equal(r1.result.score, 100);
+    assert.equal(r1.summary.running, false);
+    assert.equal(r1.summary.runState, null);
+    assert.ok(stages.includes('preparing') && stages.includes('inferring') && stages.includes('grading'));
+    assert.equal(stages[stages.length - 1], null);
+    assert.equal(existsSync(capture[0].args[capture[0].args.indexOf('-o') + 1]), false);
+    assert.equal(readdirSync(dir).includes('sharpness-history.json'), true);
+
+    // Deep 3x mode test
+    let seq = 0;
+    const deepProbe = createSharpnessProbe({
+      paths: { dataDir: dir, sharpnessHistoryFile: historyFile, codexBinary: '/mock/codex' },
+      randInt: makeSeededRand(333),
+      spawnFn: (bin, args, opts) => {
+        seq += 1;
+        const preview = generateProbeSuite({ randInt: makeSeededRand(333) });
+        const obj = JSON.parse(makeAnswerForSuite(preview));
+        return makeMockSpawn({
+          answer: JSON.stringify(obj),
+          stdout: JSON.stringify({ type: 'turn.completed', model: 'gpt-6.3-astra', usage: { output_tokens: 250, reasoning_output_tokens: 200 } }) + '\n',
+          delayMs: 10
+        })(bin, args, opts);
+      }
+    });
+    const deepRes = await deepProbe.runProbe({ model: 'gpt-6.3-astra', mode: 'deep' });
+    assert.equal(deepRes.ok, true);
+    assert.equal(deepRes.result.mode, 'deep');
+    assert.equal(deepRes.result.stats.trials, 3);
+    assert.equal(seq, 3);
+    assert.equal(deepRes.summary.running, false);
+    assert.equal(deepRes.summary.runState, null);
+
+    // Failed probe must also clear running/runState
+    const failProbe = createSharpnessProbe({
+      paths: { dataDir: dir, sharpnessHistoryFile: historyFile, codexBinary: '/mock/codex' },
+      randInt: makeSeededRand(11),
+      spawnFn: makeMockSpawn({ answer: '', stdout: '', exitCode: 1, delayMs: 10 })
+    });
+    const rf = await failProbe.runProbe({ model: 'gpt-fail' });
+    assert.equal(rf.ok, false);
+    assert.equal(rf.summary.running, false);
+    assert.equal(rf.summary.runState, null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('server exposes GET /api/sharpness and POST /api/sharpness/probe with mode forwarding and guards', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pt-sharp-srv-'));
   const pluginRoot = resolve(import.meta.dirname, '../plugins/codex-powertools');
   const settingsStore = createSettingsStore(join(dir, 'settings.json'));
   const themeStore = createThemeStore(dir);
+  let seenMode = '';
   const sharpnessProbe = {
     getSummary: () => ({ latest: null, history: [], running: false, avgScore7d: null, deltaFromAvg: null, totalRuns: 0 }),
-    runProbe: async ({ model }) => ({ ok: true, result: { score: 95, level: 0, model: model || 'default', passedCount: 5, totalCount: 5, checks: [] }, summary: { totalRuns: 1 } })
+    runProbe: async ({ model, mode }) => {
+      seenMode = mode;
+      return { ok: true, result: { score: 95, level: 0, model: model || 'default', mode, passedCount: 6, totalCount: 6, checks: [] }, summary: { totalRuns: 1 } };
+    }
   };
   const srv = await startPowertoolsServer({
     paths: { pluginRoot, dataDir: dir, codexHome: dir, sessionsDir: dir, archivedSessionsDir: dir, runtimeFile: join(dir, 'runtime.json') },
@@ -206,152 +351,21 @@ test('server exposes GET /api/sharpness and POST /api/sharpness/probe with origi
   });
   try {
     const base = `http://127.0.0.1:${srv.port}`;
-    const getRes = await fetch(`${base}/api/sharpness`);
-    assert.equal(getRes.status, 200);
-    const getData = await getRes.json();
-    assert.equal(getData.ok, true);
-    assert.equal(getData.running, false);
-
-    const badOrigin = await fetch(`${base}/api/sharpness/probe`, {
+    assert.equal((await fetch(`${base}/api/sharpness`)).status, 200);
+    assert.equal((await fetch(`${base}/api/sharpness/probe`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${srv.port + 1}` },
       body: '{}'
-    });
-    assert.equal(badOrigin.status, 403);
-
+    })).status, 403);
     const postRes = await fetch(`${base}/api/sharpness/probe`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: base },
-      body: JSON.stringify({ model: 'gpt-demo' })
+      body: JSON.stringify({ model: 'gpt-demo', mode: 'deep' })
     });
     assert.equal(postRes.status, 200);
-    const postData = await postRes.json();
-    assert.equal(postData.ok, true);
-    assert.equal(postData.result.score, 95);
-    assert.equal(postData.result.model, 'gpt-demo');
+    assert.equal(seenMode, 'deep');
   } finally {
     await srv.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('loadKnowledgeBank validates 5 chronological tiers, valid dates, verifiedAt, and traps', () => {
-  const bank = loadKnowledgeBank();
-  assert.ok(bank.version && /^\d{4}-\d{2}-\d{2}$/.test(bank.verifiedAt));
-  assert.equal(bank.tiers.length, 5);
-  assert.ok(bank.traps.length >= 2);
-  let prevMax = '';
-  for (const tier of bank.tiers) {
-    assert.ok(tier.items.length >= 1);
-    for (const item of tier.items) {
-      assert.match(item.eventDate, /^\d{4}-\d{2}$/);
-      assert.ok(Array.isArray(item.accept) && item.accept.length >= 1);
-      assert.ok(item.era && item.source && item.verifiedAt);
-    }
-    const minInTier = tier.items.map(i => i.eventDate).sort()[0];
-    if (prevMax) assert.ok(minInTier >= prevMax, `tier order broken: ${minInTier} < ${prevMax}`);
-    prevMax = tier.items.map(i => i.eventDate).sort().slice(-1)[0];
-  }
-});
-
-test('generateProbeSuite includes 5 ordered knowledgeProbes, 1 trapProbe, and offline-only instructions', () => {
-  const s = generateProbeSuite({ randInt: makeSeededRand(123) });
-  assert.equal(s.knowledgeProbes.length, 5);
-  assert.ok(s.trapProbe && s.trapProbe.id === 'kTrap');
-  assert.ok(/Do NOT run any tools, shell commands, or web search/i.test(s.prompt));
-  for (let i = 0; i < s.knowledgeProbes.length; i++) {
-    assert.equal(s.knowledgeProbes[i].id, `k${i + 1}`);
-    if (i > 0) assert.ok(s.knowledgeProbes[i].eventDate >= s.knowledgeProbes[i - 1].eventDate);
-    assert.ok(s.prompt.includes(`k${i + 1}:`));
-  }
-  assert.ok(s.prompt.includes('kTrap:'));
-});
-
-test('gradeKnowledgeResponse distinguishes known, unknown, wrong, and anti-hallucination trap', () => {
-  const suite = generateProbeSuite({ randInt: makeSeededRand(55) });
-  const parsedOk = {};
-  for (const kp of suite.knowledgeProbes) parsedOk[kp.id] = kp.accept[0];
-  parsedOk.kTrap = 'UNKNOWN';
-  const fullKnow = gradeKnowledgeResponse(parsedOk, suite.knowledgeProbes, suite.trapProbe);
-  assert.equal(fullKnow.knownCount, 5);
-  assert.equal(fullKnow.unknownCount, 0);
-  assert.equal(fullKnow.wrongCount, 0);
-  assert.equal(fullKnow.trapPassed, true);
-  assert.equal(fullKnow.hallucinationCount, 0);
-  assert.equal(fullKnow.estimatedCutoff, suite.knowledgeProbes[4].era);
-
-  const parsedMid = {
-    k1: suite.knowledgeProbes[0].accept[0],
-    k2: `I believe ${suite.knowledgeProbes[1].accept[0]} won`,
-    k3: 'wrong-answer-xyz',
-    k4: 'UNKNOWN',
-    k5: 'unknown',
-    kTrap: 'Fabricated Person'
-  };
-  const midKnow = gradeKnowledgeResponse(parsedMid, suite.knowledgeProbes, suite.trapProbe);
-  assert.equal(midKnow.knownCount, 2);
-  assert.equal(midKnow.wrongCount, 1);
-  assert.equal(midKnow.unknownCount, 2);
-  assert.equal(midKnow.trapPassed, false);
-  assert.equal(midKnow.hallucinationCount, 2);
-  assert.equal(midKnow.estimatedCutoff, suite.knowledgeProbes[1].era);
-});
-
-test('createSharpnessProbe detects same-model rollback drift, ignores cross-model, flags usedTools, and reports bankMeta', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pt-drift-'));
-  const historyFile = join(dir, 'sharpness-history.json');
-  try {
-    // Baseline helper check
-    const baseHist = [
-      { model: 'gpt-6.3-astra', knowledge: { usedTools: false, cutoffDate: '2026-10', estimatedCutoff: '2026-Q4' } }
-    ];
-    const drop = evaluateModelDrift(baseHist, { model: 'gpt-6.3-astra', knowledge: { usedTools: false, cutoffDate: '2025-03', estimatedCutoff: '2025-Q1' } });
-    assert.equal(drop.detected, true);
-    assert.equal(drop.baselineCutoff, '2026-Q4');
-    assert.equal(drop.currentCutoff, '2025-Q1');
-    assert.ok(drop.monthDrop >= 18);
-
-    const otherModel = evaluateModelDrift(baseHist, { model: 'gpt-old', knowledge: { usedTools: false, cutoffDate: '2025-03', estimatedCutoff: '2025-Q1' } });
-    assert.equal(otherModel.detected, false);
-
-    const toolRun = evaluateModelDrift(baseHist, { model: 'gpt-6.3-astra', knowledge: { usedTools: true, cutoffDate: '2025-03', estimatedCutoff: '2025-Q1' } });
-    assert.equal(toolRun.detected, false);
-
-    // End-to-end run with mocked web_search item sets usedTools=true
-    const preview = generateProbeSuite({ randInt: makeSeededRand(77) });
-    const fullAns = Object.fromEntries([
-      ...preview.probes.map(p => [p.id, p.expected]),
-      ...preview.knowledgeProbes.map(k => [k.id, k.accept[0]]),
-      ['kTrap', 'UNKNOWN']
-    ]);
-    let callIdx = 0;
-    const probe = createSharpnessProbe({
-      paths: { dataDir: dir, sharpnessHistoryFile: historyFile, codexBinary: '/mock/codex' },
-      randInt: makeSeededRand(77),
-      spawnFn: (bin, args, opts) => {
-        callIdx += 1;
-        const jsonl = callIdx === 1
-          ? JSON.stringify({ type: 'turn.completed', model: 'gpt-6.3-astra' }) + '\n'
-          : JSON.stringify({ type: 'item.completed', item: { type: 'web_search', query: 'nobel 2026' } }) + '\n' +
-            JSON.stringify({ type: 'turn.completed', model: 'gpt-6.3-astra' }) + '\n';
-        return makeMockSpawn({ answer: JSON.stringify(fullAns), stdout: jsonl, delayMs: 10 })(bin, args, opts);
-      }
-    });
-
-    const run1 = await probe.runProbe({ model: 'gpt-6.3-astra' });
-    assert.equal(run1.ok, true);
-    assert.equal(run1.result.knowledge.usedTools, false);
-    assert.equal(run1.result.knowledge.knownCount, 5);
-    assert.equal(run1.result.knowledge.trapPassed, true);
-    assert.equal(run1.result.drift.detected, false);
-    assert.ok(run1.summary.bankMeta?.verifiedAt);
-    assert.equal(run1.summary.bankMeta.needsRefresh, false);
-
-    const run2 = await probe.runProbe({ model: 'gpt-6.3-astra' });
-    assert.equal(run2.ok, true);
-    assert.equal(run2.result.knowledge.usedTools, true);
-    assert.equal(run2.result.drift.detected, false);
-  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -750,7 +750,8 @@ export async function startPowertoolsServer({
           return;
         }
         const model = typeof body?.model === 'string' ? body.model : '';
-        sendJson(res, 200, await sharpnessProbe.runProbe({ model }));
+        const mode = body?.mode === 'deep' ? 'deep' : 'fast';
+        sendJson(res, 200, await sharpnessProbe.runProbe({ model, mode }));
         return;
       }
 

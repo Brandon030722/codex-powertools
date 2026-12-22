@@ -151,8 +151,12 @@
   let lastWorkspaceLang = '';
   let lastOutlineNodes = [];
   let sharpnessModel = '';
+  let sharpnessMode = 'fast';
   let sharpnessError = '';
   let sharpnessRunning = false;
+  let sharpnessDetailsOpen = false;
+  let sharpnessStartedAt = 0;
+  let sharpnessTickTimer = null;
   let updatePillBusy = false;
   let updatePillError = '';
   let updatePillResetTimer = null;
@@ -536,14 +540,54 @@
     return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="${color}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" style="flex:none;"><path d="M3 11.5a5 5 0 1 1 10 0"/><path d="M8 8.5l2.6-2.8"/><circle cx="8" cy="11.5" r="1" fill="${color}" stroke="none"/></svg>`;
   }
 
-  async function triggerSharpnessProbe(model = '') {
+  function sharpnessSignature(sharp) {
+    return `${Boolean(sharp?.running)}:${sharp?.runState?.stage || ''}:${sharp?.runState?.trial || 0}:${sharp?.latest?.id || ''}:${sharp?.totalRuns || 0}`;
+  }
+
+  function stopSharpnessTick() {
+    if (sharpnessTickTimer) {
+      clearInterval(sharpnessTickTimer);
+      sharpnessTickTimer = null;
+    }
+  }
+
+  function syncSharpnessProgressDom() {
+    if (disposed || !workspaceOpen || (!sharpnessRunning && !state?.sharpness?.running)) {
+      stopSharpnessTick();
+      return;
+    }
+    const host = document.getElementById(WORKSPACE_ID);
+    const sh = host?.shadowRoot;
+    if (!sh) return;
+    const runSt = state?.sharpness?.runState;
+    const started = Number(runSt?.startedAt || sharpnessStartedAt || 0);
+    if (!started) return;
+    const sec = Math.max(0.1, (Date.now() - started) / 1000);
+    const el = sh.getElementById('pt-sharp-elapsed');
+    if (el) el.textContent = tr('sharpElapsed', { sec: sec.toFixed(1) });
+    const fill = sh.getElementById('pt-sharp-prog-fill');
+    if (fill && runSt?.stage !== 'preparing' && runSt?.stage !== 'grading') {
+      const trial = Math.max(1, Number(runSt?.trial) || 1);
+      const total = Math.max(1, Number(runSt?.totalTrials) || 1);
+      const basePct = ((trial - 1) / total) * 100;
+      const trialSpan = 100 / total;
+      const innerPct = Math.min(86, 18 + Math.round(sec * 3.1));
+      fill.style.width = `${Math.min(96, Math.round(basePct + (innerPct / 100) * trialSpan))}%`;
+    }
+  }
+
+  async function triggerSharpnessProbe(model = '', mode = sharpnessMode) {
     if (sharpnessRunning) return;
+    const normMode = mode === 'deep' ? 'deep' : 'fast';
     sharpnessRunning = true;
+    sharpnessStartedAt = Date.now();
     sharpnessError = '';
+    stopSharpnessTick();
+    sharpnessTickTimer = setInterval(syncSharpnessProgressDom, 250);
     renderAllAnchors();
     if (workspaceOpen) void renderWorkspaceOverlay();
     try {
-      const res = await rpc('runSharpnessProbe', { model: model || '' }, 110000);
+      const res = await rpc('runSharpnessProbe', { model: model || '', mode: normMode }, normMode === 'deep' ? 240000 : 110000);
       if (res?.summary) {
         state = { ...state, sharpness: res.summary };
       }
@@ -554,6 +598,8 @@
       sharpnessError = err?.message || String(err);
     } finally {
       sharpnessRunning = false;
+      sharpnessStartedAt = 0;
+      stopSharpnessTick();
       renderAllAnchors();
       if (workspaceOpen) void renderWorkspaceOverlay();
     }
@@ -1057,11 +1103,14 @@
           sharpEl.innerHTML = `${sharpSvg(mutedTone ? 'currentColor' : '#635bff')}<span>…</span>`;
         } else if (latest) {
           const drift = Boolean(latest.drift?.detected);
-          const col = mutedTone ? 'currentColor' : (drift ? '#ef4444' : (latest.color || '#10b981'));
+          const legacyRoute = latest.generation?.verdict === 'routed-legacy';
+          const warnFlag = drift || legacyRoute;
+          const col = mutedTone ? 'currentColor' : (warnFlag ? '#ef4444' : (latest.color || '#10b981'));
           const baseTip = tr('sharpChipTestedTip', { lv: latest.level, score: latest.score, model: latest.model || 'default' });
-          const driftTip = drift ? ` · ${tr('sharpDriftWarn', { base: latest.drift.baselineCutoff || '--', cur: latest.drift.currentCutoff || '--' })}` : '';
-          sharpEl.title = `${baseTip}${driftTip}`;
-          sharpEl.innerHTML = `${sharpSvg(col)}<span style="color:${col};font-weight:500;">Lv.${latest.level}${drift ? '!' : ''}</span>`;
+          const genTip = latest.generation?.label ? ` · ${tr('sharpGenLabel')}: ${latest.generation.label}` : '';
+          const driftTip = drift ? ` · ${tr('sharpDriftWarn', { base: latest.drift.baselineCutoff || '--', cur: latest.drift.currentCutoff || '--' })}` : (legacyRoute ? ` · ${tr('sharpVerdictLegacy')}` : '');
+          sharpEl.title = `${baseTip}${genTip}${driftTip}`;
+          sharpEl.innerHTML = `${sharpSvg(col)}<span style="color:${col};font-weight:500;">Lv.${latest.level}${warnFlag ? '!' : ''}</span>`;
         } else {
           sharpEl.title = tr('sharpChipTip');
           sharpEl.innerHTML = `${sharpSvg('currentColor')}<span>IQ</span>`;
@@ -1199,7 +1248,8 @@
         code_trace: tr('sharpCheckCode'),
         state_math: tr('sharpCheckMath'),
         constraint: tr('sharpCheckRules'),
-        needle: tr('sharpCheckNeedle')
+        needle: tr('sharpCheckNeedle'),
+        code_fix: tr('sharpCheckCodeFix')
       }[key] || key);
       bodyHtml = `
         <div class="hd"><span>${esc(tr('sharpTitle'))}</span><span class="muted">${esc(latest?.model || sess?.model || tr('sharpModelAuto'))}</span></div>
@@ -1217,6 +1267,7 @@
             return `
               <div style="margin-top:8px;padding-top:7px;border-top:1px solid ${dark ? 'rgba(255,255,255,0.09)' : 'rgba(26,28,31,0.08)'};">
                 <div class="kv"><span>${esc(tr('sharpKnowledgeHits', { known: kn.knownCount, total: kn.totalCount }))}</span><strong style="color:#5b5bd6;">${esc(kn.estimatedCutoff || tr('sharpKnowledgePre'))}</strong></div>
+                ${latest.generation?.label ? `<div style="margin:4px 0;padding:4px 7px;border-radius:7px;font-size:11px;font-weight:600;background:${latest.generation.verdict === 'routed-legacy' ? 'rgba(239,68,68,0.14)' : (latest.generation.verdict === 'routed-weak' ? 'rgba(245,158,11,0.14)' : 'rgba(16,185,129,0.12)')};color:${latest.generation.verdict === 'routed-legacy' ? '#ef4444' : (latest.generation.verdict === 'routed-weak' ? '#d97706' : '#10b981')};">${esc(tr('sharpGenLabel'))}: ${esc(latest.generation.label)}</div>` : ''}
                 <div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 5px;">${eraRow}</div>
                 <div class="kv"><span>${kn.trapPassed ? '✓ ' + esc(tr('sharpTrapPass')) : '✕ ' + esc(tr('sharpTrapFail', { act: String(kn.trapActual || '').slice(0, 18) }))}</span><strong style="color:${kn.trapPassed ? '#10b981' : '#ef4444'};">${kn.trapPassed ? 'OK' : '!'}</strong></div>
                 ${kn.usedTools ? `<div class="muted" style="color:#d97706;margin-top:3px;">${esc(tr('sharpUsedToolsWarn'))}</div>` : ''}
@@ -1662,6 +1713,7 @@
             <div class="card-hd"><span>${esc(tr('sharpTitle'))}</span><span class="muted" style="color:${esc(col)};font-weight:600;">${latest ? `Lv.${latest.level} · ${latest.score}` : '--'}</span></div>
             <div class="muted">${esc(latest ? `${tr(`sharpLv${latest.level}`)} · ${latest.passedCount}/${latest.totalCount}` : tr('sharpUntested'))}</div>
             ${kn ? `<div class="muted" style="font-size:11px;margin-top:3px;color:${kn.trapPassed ? '#5b5bd6' : '#ef4444'};">${esc(tr('sharpKnowledgeCutoff', { era: kn.estimatedCutoff || tr('sharpKnowledgePre') }))} · ${esc(kn.trapPassed ? tr('sharpTrapPass') : tr('sharpTrapFail', { act: String(kn.trapActual || '').slice(0, 14) }))}</div>` : ''}
+            ${latest?.generation?.label ? `<div style="font-size:10.5px;margin-top:2px;font-weight:600;color:${latest.generation.verdict === 'routed-legacy' ? '#ef4444' : (latest.generation.verdict === 'routed-weak' ? '#d97706' : '#10b981')};">${esc(latest.generation.label)}</div>` : ''}
             ${dr?.detected ? `<div style="font-size:11px;font-weight:600;color:#ef4444;margin-top:3px;">⚠ ${esc(tr('sharpDriftWarn', { base: dr.baselineCutoff || '--', cur: dr.currentCutoff || '--' }))}</div>` : ''}
             <button class="full-btn" id="pt-rd-sharp-run" ${isRun ? 'disabled' : ''}>${sharpSvg(col, 13)}<span>${esc(isRun ? tr('sharpRunning') : tr('sharpRunBtn'))}</span></button>
           </div>`;
@@ -1779,6 +1831,7 @@
       exportModalOpen = false;
       lastWorkspaceTheme = '';
       lastWorkspaceLang = '';
+      stopSharpnessTick();
       if (workspaceResizeObs) { workspaceResizeObs.disconnect(); workspaceResizeObs = null; }
       document.documentElement.removeAttribute('data-pt-workspace-open');
       clearMainFrameAttrs();
@@ -1912,10 +1965,21 @@
       syncSummary,
       sharpness: state?.sharpness,
       sharpnessRunning,
+      sharpnessDetailsOpen,
+      sharpnessStartedAt,
       sharpnessModel,
+      sharpnessMode,
       sharpnessError,
       onSharpnessModelChange: m => { sharpnessModel = m || ''; },
-      onRunSharpnessProbe: async m => { await triggerSharpnessProbe(m || sharpnessModel || ''); },
+      onSharpnessModeChange: m => {
+        sharpnessMode = m === 'deep' ? 'deep' : 'fast';
+        void renderWorkspaceOverlay();
+      },
+      onRunSharpnessProbe: async (m, modeArg) => { await triggerSharpnessProbe(m || sharpnessModel || '', modeArg || sharpnessMode); },
+      onToggleSharpnessDetails: () => {
+        sharpnessDetailsOpen = !sharpnessDetailsOpen;
+        void renderWorkspaceOverlay();
+      },
       rpc,
       onClose: () => { stopReplayTimer(); void toggleWorkspace(false); },
       onOpenCmdk: () => { openCommandPalette(); },
@@ -2454,6 +2518,8 @@
     if (disposed || !nextState) return;
     const prevSeq = lastPlayedSeq;
     const nextSeq = Number(nextState?.live?.finishedSeq) || 0;
+    const prevSharpSig = sharpnessSignature(state?.sharpness);
+    const nextSharpSig = sharpnessSignature(nextState?.sharpness);
     state = nextState;
     if (nextSeq > prevSeq) {
       lastPlayedSeq = nextSeq;
@@ -2461,12 +2527,22 @@
         playChime(state?.settings?.soundPreset);
       }
     }
+    const serverRunning = Boolean(nextState?.sharpness?.running);
+    if (serverRunning && workspaceOpen && activeTab === 'overview') {
+      if (!sharpnessTickTimer) sharpnessTickTimer = setInterval(syncSharpnessProgressDom, 250);
+    } else if (!sharpnessRunning && !serverRunning) {
+      stopSharpnessTick();
+    }
     renderAllAnchors();
+    if (workspaceOpen && activeTab === 'overview' && nextSharpSig !== prevSharpSig) {
+      void renderWorkspaceOverlay();
+    }
   };
 
   globalThis.__codexPowertoolsDispose = () => {
     disposed = true;
     stopReplayTimer();
+    stopSharpnessTick();
     if (observeTimer) clearTimeout(observeTimer);
     if (updatePillResetTimer) clearTimeout(updatePillResetTimer);
     observer.disconnect();

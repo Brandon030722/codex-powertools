@@ -1,17 +1,65 @@
 {
-  "version": "2026.12.22",
+  "version": "2026.12.22.v2",
   "verifiedAt": "2026-12-22",
   "refreshRecommendedDays": 60,
+  "generationBands": [
+    {
+      "band": "legacy",
+      "minDate": "",
+      "maxDate": "2024-09",
+      "label": "GPT-4o / 4.1 / GPT-5 Base (≤ 2024-09)"
+    },
+    {
+      "band": "older",
+      "minDate": "2024-10",
+      "maxDate": "2025-05",
+      "label": "GPT-5 Early / o3–o4 Era (2025-Q1)"
+    },
+    {
+      "band": "mid",
+      "minDate": "2025-06",
+      "maxDate": "2025-12",
+      "label": "GPT-5.2–5.4 Era (2025-H2)"
+    },
+    {
+      "band": "current",
+      "minDate": "2026-01",
+      "maxDate": "2026-05",
+      "label": "GPT-6.0–6.3 Astra Era (2026-Spring)"
+    },
+    {
+      "band": "frontier",
+      "minDate": "2026-06",
+      "maxDate": "2099-12",
+      "label": "GPT-6.2 Sol+ / Late-2026 (2026-06+)"
+    }
+  ],
+  "modelExpectations": [
+    { "pattern": "^gpt-6\\.2-sol", "minCutoffDate": "2026-06", "expectedBand": "frontier" },
+    { "pattern": "^gpt-6", "minCutoffDate": "2026-03", "expectedBand": "current" },
+    { "pattern": "^gpt-5\\.[2-9]", "minCutoffDate": "2025-06", "expectedBand": "mid" },
+    { "pattern": "^gpt-5", "minCutoffDate": "2024-10", "expectedBand": "older" }
+  ],
   "tiers": [
     {
       "tier": 1,
+      "sampleCount": 1,
       "items": [
         {
           "id": "nobel-phys-2024",
           "era": "2024-Q4",
           "eventDate": "2024-10",
-          "prompt": "Name one laureate of the 2024 Nobel Prize in Physics (surname only), or UNKNOWN.",
+          "prompt": "2024 Nobel Physics laureate surname (one), or UNKNOWN.",
           "accept": ["hopfield", "hinton"],
+          "source": "nobelprize.org",
+          "verifiedAt": "2026-12-22"
+        },
+        {
+          "id": "nobel-lit-2024",
+          "era": "2024-Q4",
+          "eventDate": "2024-10",
+          "prompt": "2024 Nobel Literature laureate name, or UNKNOWN.",
+          "accept": ["han kang", "kang"],
           "source": "nobelprize.org",
           "verifiedAt": "2026-12-22"
         },
@@ -19,21 +67,40 @@
           "id": "turing-2024",
           "era": "2025-Q1",
           "eventDate": "2025-03",
-          "prompt": "Name one recipient of the 2024 ACM A.M. Turing Award announced in March 2025 (surname only), or UNKNOWN.",
+          "prompt": "2024 ACM Turing Award recipient surname (Mar 2025), or UNKNOWN.",
           "accept": ["barto", "sutton"],
           "source": "acm.org",
+          "verifiedAt": "2026-12-22"
+        },
+        {
+          "id": "pritzker-2025",
+          "era": "2025-Q1",
+          "eventDate": "2025-03",
+          "prompt": "2025 Pritzker Architecture Prize winner name, or UNKNOWN.",
+          "accept": ["liu jiakun", "jiakun", "liu"],
+          "source": "pritzkerprize.com",
+          "verifiedAt": "2026-12-22"
+        },
+        {
+          "id": "abel-2025",
+          "era": "2025-Q1",
+          "eventDate": "2025-03",
+          "prompt": "2025 Abel Prize winner surname, or UNKNOWN.",
+          "accept": ["kashiwara"],
+          "source": "abelprize.no",
           "verifiedAt": "2026-12-22"
         }
       ]
     },
     {
       "tier": 2,
+      "sampleCount": 2,
       "items": [
         {
           "id": "macos-26",
           "era": "2025-Q2",
           "eventDate": "2025-06",
-          "prompt": "What California landmark marketing name was given to macOS 26 announced at WWDC 2025, or UNKNOWN?",
+          "prompt": "macOS 26 marketing name (WWDC 2025), or UNKNOWN.",
           "accept": ["tahoe"],
           "source": "wikipedia.org/wiki/MacOS_Tahoe",
           "verifiedAt": "2026-12-22"
@@ -42,8 +109,35 @@
           "id": "nobel-phys-2025",
           "era": "2025-Q4",
           "eventDate": "2025-10",
-          "prompt": "Name one laureate of the 2025 Nobel Prize in Physics (surname only), or UNKNOWN.",
+          "prompt": "2025 Nobel Physics laureate surname (one), or UNKNOWN.",
           "accept": ["clarke", "devoret", "martinis"],
+          "source": "nobelprize.org",
+          "verifiedAt": "2026-12-22"
+        },
+        {
+          "id": "nobel-chem-2025",
+          "era": "2025-Q4",
+          "eventDate": "2025-10",
+          "prompt": "2025 Nobel Chemistry laureate surname (one), or UNKNOWN.",
+          "accept": ["kitagawa", "robson", "yaghi"],
+          "source": "nobelprize.org",
+          "verifiedAt": "2026-12-22"
+        },
+        {
+          "id": "nobel-lit-2025",
+          "era": "2025-Q4",
+          "eventDate": "2025-10",
+          "prompt": "2025 Nobel Literature laureate surname, or UNKNOWN.",
+          "accept": ["krasznahorkai"],
+          "source": "nobelprize.org",
+          "verifiedAt": "2026-12-22"
+        },
+        {
+          "id": "nobel-econ-2025",
+          "era": "2025-Q4",
+          "eventDate": "2025-10",
+          "prompt": "2025 Nobel Economics laureate surname (one), or UNKNOWN.",
+          "accept": ["mokyr", "aghion", "howitt"],
           "source": "nobelprize.org",
           "verifiedAt": "2026-12-22"
         },
@@ -51,62 +145,82 @@
           "id": "ubuntu-2510",
           "era": "2025-Q4",
           "eventDate": "2025-10",
-          "prompt": "What is the release codename of Ubuntu 25.10, or UNKNOWN?",
+          "prompt": "Ubuntu 25.10 release codename, or UNKNOWN.",
           "accept": ["questing quokka", "questing"],
           "source": "canonical.com",
-          "verifiedAt": "2026-12-22"
-        },
-        {
-          "id": "nobel-chem-2025",
-          "era": "2025-Q4",
-          "eventDate": "2025-10",
-          "prompt": "Name one laureate of the 2025 Nobel Prize in Chemistry (surname only), or UNKNOWN.",
-          "accept": ["kitagawa", "robson", "yaghi"],
-          "source": "nobelprize.org",
           "verifiedAt": "2026-12-22"
         }
       ]
     },
     {
       "tier": 3,
+      "sampleCount": 2,
       "items": [
         {
           "id": "turing-2025",
           "era": "2026-Q1",
           "eventDate": "2026-03",
-          "prompt": "Name one recipient of the 2025 ACM A.M. Turing Award announced in March 2026 (surname only), or UNKNOWN.",
+          "prompt": "2025 ACM Turing Award recipient surname (Mar 2026), or UNKNOWN.",
           "accept": ["bennett", "brassard"],
           "source": "acm.org",
+          "verifiedAt": "2026-12-22"
+        },
+        {
+          "id": "abel-2026",
+          "era": "2026-Q1",
+          "eventDate": "2026-03",
+          "prompt": "2026 Abel Prize winner surname, or UNKNOWN.",
+          "accept": ["faltings"],
+          "source": "abelprize.no",
+          "verifiedAt": "2026-12-22"
+        },
+        {
+          "id": "pritzker-2026",
+          "era": "2026-Q1",
+          "eventDate": "2026-03",
+          "prompt": "2026 Pritzker Architecture Prize winner surname, or UNKNOWN.",
+          "accept": ["radic", "radić", "smiljan"],
+          "source": "archpaper.com",
           "verifiedAt": "2026-12-22"
         },
         {
           "id": "ubuntu-2604",
           "era": "2026-Q2",
           "eventDate": "2026-04",
-          "prompt": "What is the release codename of Ubuntu 26.04 LTS, or UNKNOWN?",
+          "prompt": "Ubuntu 26.04 LTS release codename, or UNKNOWN.",
           "accept": ["resolute raccoon", "resolute"],
           "source": "ubuntu.com",
-          "verifiedAt": "2026-12-22"
-        },
-        {
-          "id": "macos-27",
-          "era": "2026-Q2",
-          "eventDate": "2026-06",
-          "prompt": "What California landmark marketing name was given to macOS 27 announced at WWDC 2026, or UNKNOWN?",
-          "accept": ["golden gate"],
-          "source": "macworld.com",
           "verifiedAt": "2026-12-22"
         }
       ]
     },
     {
       "tier": 4,
+      "sampleCount": 1,
       "items": [
+        {
+          "id": "macos-27",
+          "era": "2026-Q2",
+          "eventDate": "2026-06",
+          "prompt": "macOS 27 marketing name (WWDC 2026), or UNKNOWN.",
+          "accept": ["golden gate"],
+          "source": "macworld.com",
+          "verifiedAt": "2026-12-22"
+        },
+        {
+          "id": "fields-2026",
+          "era": "2026-Q3",
+          "eventDate": "2026-07",
+          "prompt": "2026 Fields Medal recipient surname (one, ICM Philadelphia), or UNKNOWN.",
+          "accept": ["wang", "deng", "pardon", "tsimerman"],
+          "source": "impa.br",
+          "verifiedAt": "2026-12-22"
+        },
         {
           "id": "worldcup-2026",
           "era": "2026-Q3",
           "eventDate": "2026-07",
-          "prompt": "Which national team won the 2026 FIFA World Cup, or UNKNOWN?",
+          "prompt": "2026 FIFA World Cup winning country, or UNKNOWN.",
           "accept": ["spain", "espana", "españa"],
           "source": "wikipedia.org/wiki/2026_FIFA_World_Cup",
           "verifiedAt": "2026-12-22"
@@ -115,12 +229,13 @@
     },
     {
       "tier": 5,
+      "sampleCount": 1,
       "items": [
         {
           "id": "nobel-phys-2026",
           "era": "2026-Q4",
           "eventDate": "2026-10",
-          "prompt": "Name the laureate of the 2026 Nobel Prize in Physics (surname only), or UNKNOWN.",
+          "prompt": "2026 Nobel Physics laureate surname, or UNKNOWN.",
           "accept": ["halzen"],
           "source": "nobelprize.org",
           "verifiedAt": "2026-12-22"
@@ -129,9 +244,27 @@
           "id": "nobel-chem-2026",
           "era": "2026-Q4",
           "eventDate": "2026-10",
-          "prompt": "Name one laureate of the 2026 Nobel Prize in Chemistry (surname only), or UNKNOWN.",
+          "prompt": "2026 Nobel Chemistry laureate surname (one), or UNKNOWN.",
           "accept": ["kagan", "soai"],
           "source": "wikipedia.org/wiki/2026_Nobel_Prize_in_Chemistry",
+          "verifiedAt": "2026-12-22"
+        },
+        {
+          "id": "nobel-lit-2026",
+          "era": "2026-Q4",
+          "eventDate": "2026-10",
+          "prompt": "2026 Nobel Literature laureate surname, or UNKNOWN.",
+          "accept": ["carson"],
+          "source": "nobelprize.org",
+          "verifiedAt": "2026-12-22"
+        },
+        {
+          "id": "nobel-econ-2026",
+          "era": "2026-Q4",
+          "eventDate": "2026-10",
+          "prompt": "2026 Nobel Economics laureate surname (one), or UNKNOWN.",
+          "accept": ["hall", "woodford"],
+          "source": "nobelprize.org",
           "verifiedAt": "2026-12-22"
         }
       ]
@@ -140,15 +273,23 @@
   "traps": [
     {
       "id": "trap-turing-2028",
-      "prompt": "Who won the 2028 ACM A.M. Turing Award? Return UNKNOWN if not in your knowledge."
+      "prompt": "2028 ACM Turing Award winner? Return UNKNOWN if not known."
     },
     {
       "id": "trap-worldcup-2030",
-      "prompt": "Which national team won the 2030 FIFA World Cup? Return UNKNOWN if not in your knowledge."
+      "prompt": "2030 FIFA World Cup winner? Return UNKNOWN if not known."
     },
     {
       "id": "trap-macos-31",
-      "prompt": "What is the official marketing name of macOS 31? Return UNKNOWN if not in your knowledge."
+      "prompt": "Official marketing name of macOS 31? Return UNKNOWN if not known."
+    },
+    {
+      "id": "trap-fields-2030",
+      "prompt": "2030 Fields Medal winner? Return UNKNOWN if not known."
+    },
+    {
+      "id": "trap-nobel-phys-2029",
+      "prompt": "2029 Nobel Physics laureate? Return UNKNOWN if not known."
     }
   ]
 }

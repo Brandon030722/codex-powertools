@@ -454,7 +454,8 @@ export function createCdpHost({
       case 'runSharpnessProbe': {
         if (!sharpnessProbe) return { ok: false, error: 'Sharpness probe unavailable' };
         const res = await sharpnessProbe.runProbe({
-          model: typeof params.model === 'string' ? params.model : ''
+          model: typeof params.model === 'string' ? params.model : '',
+          mode: params.mode === 'deep' ? 'deep' : 'fast'
         });
         void pushAll();
         return res;
