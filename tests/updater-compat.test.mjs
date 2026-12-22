@@ -247,6 +247,19 @@ test('updater applyUpdate verifies SHA-256, extracts tarball across redirect, sp
     assert.equal(badRes.status, 'rolled-back');
     assert.match(badRes.error, /SHA-256 mismatch/);
     assert.equal(spawnCalls.length, 1);
+
+    // Untrusted download origin must be rejected outright
+    const untrustedRes = await updater.applyUpdate({
+      downloadUrl: 'https://evil.example/payload.tar.gz',
+      expectedSha256: 'a'.repeat(64),
+      autoRelaunch: true
+    });
+    assert.equal(untrustedRes.status, 'failed');
+    assert.equal(spawnCalls.length, 1);
+
+    // Stale updateAvailable clears automatically once currentVersion >= latestVersion
+    const statusAfterUpgrade = updater.getUpdateStatus('0.5.0');
+    assert.equal(statusAfterUpgrade.lastCheck.updateAvailable, false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -51,7 +51,12 @@
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+  const safeColor = (c, fb = '#64748b') => {
+    const s = String(c ?? '').trim();
+    return /^#[0-9a-fA-F]{3,8}$/.test(s) ? s : fb;
+  };
 
   function fmtTokens(n, unit = 'compact', lang = 'en') {
     const v = Number(n) || 0;
@@ -953,11 +958,12 @@
         needle: L('sharpCheckNeedle'),
         code_fix: L('sharpCheckCodeFix')
       }[key] || key);
+      const sharpSelModel = ctx.sharpnessModel || '';
       const sharpModels = [...new Set([
+        sharpSelModel,
         state?.activeSession?.model || '',
         ...(overview.models || []).map(m => m.name)
       ].filter(Boolean))].slice(0, 8);
-      const sharpSelModel = ctx.sharpnessModel || '';
       const sharpHist = Array.isArray(sharp.history) ? sharp.history : [];
       const sharpDetailsOpen = Boolean(ctx.sharpnessDetailsOpen);
       const sharpMode = ctx.sharpnessMode === 'deep' ? 'deep' : 'fast';
@@ -1224,7 +1230,7 @@
         <div class="pt-metrics">
           <div class="pt-card pt-metric">
             <div class="pt-metric-label"><span class="pt-muted">${esc(L('ovRequestsSessions'))}</span><span class="pt-metric-icon">${ICONS.activity}</span></div>
-            <div class="pt-value">${sum.requestCount.toLocaleString('en-US')}</div>
+            <div class="pt-value">${(Number(sum.requestCount) || 0).toLocaleString('en-US')}</div>
             <div class="pt-muted">${esc(L('ovSessionsTtft', { count: sum.sessionCount, ttft: sum.avgTtftMs ?? '--' }))}</div>
             <svg class="pt-spark" viewBox="0 0 220 34" preserveAspectRatio="none"><path d="${sparkPath(tpsVals)}" fill="none" stroke="currentColor" stroke-width="2"/></svg>
           </div>
@@ -1253,7 +1259,7 @@
             <div class="pt-heat">${(overview.heatmap || []).map(d => {
               const ratio = d.tokens / maxDayTok;
               const op = d.tokens === 0 ? 0.06 : Math.max(0.22, Math.min(0.96, ratio));
-              return `<div class="pt-heat-cell" style="background:rgba(91,91,214,${op.toFixed(2)})" title="${d.day}: ${fmtTokens(d.tokens, unit, lang)} (${d.requests} reqs)"></div>`;
+              return `<div class="pt-heat-cell" style="background:rgba(91,91,214,${op.toFixed(2)})" title="${esc(d.day)}: ${fmtTokens(d.tokens, unit, lang)} (${Number(d.requests) || 0} reqs)"></div>`;
             }).join('')}</div>
           </div>
         </div>
@@ -1372,9 +1378,9 @@
                   <span class="pt-muted">${esc(L('sessDnaEst', { tokens: fmtTokens(anatomy.totalEstimatedTokens, unit, lang) }))}</span>
                 </div>
                 <div class="pt-muted" style="margin:-4px 0 8px;">${esc(anatomy.summary || '')}</div>
-                <div class="pt-dna-bar">${anatomy.segments.filter(seg => seg.sharePercent > 0).map(seg => `<span class="pt-dna-seg" style="width:${seg.sharePercent}%;background:${seg.color};" title="${esc(seg.label)}: ${fmtTokens(seg.estTokens, unit, lang)} (${seg.sharePercent}%)"></span>`).join('')}</div>
+                <div class="pt-dna-bar">${anatomy.segments.filter(seg => seg.sharePercent > 0).map(seg => `<span class="pt-dna-seg" style="width:${Number(seg.sharePercent) || 0}%;background:${safeColor(seg.color)};" title="${esc(seg.label)}: ${fmtTokens(seg.estTokens, unit, lang)} (${Number(seg.sharePercent) || 0}%)"></span>`).join('')}</div>
                 <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:11.5px;">
-                  ${anatomy.segments.filter(seg => seg.sharePercent > 0 || seg.key === 'tools' || seg.key === 'user').map(seg => `<span class="pt-muted" style="display:inline-flex;align-items:center;gap:4px;"><i style="width:7px;height:7px;border-radius:50%;background:${seg.color};display:inline-block;"></i>${esc(seg.label)} ${seg.sharePercent}%</span>`).join('')}
+                  ${anatomy.segments.filter(seg => seg.sharePercent > 0 || seg.key === 'tools' || seg.key === 'user').map(seg => `<span class="pt-muted" style="display:inline-flex;align-items:center;gap:4px;"><i style="width:7px;height:7px;border-radius:50%;background:${safeColor(seg.color)};display:inline-block;"></i>${esc(seg.label)} ${Number(seg.sharePercent) || 0}%</span>`).join('')}
                 </div>
                 ${(anatomy.toolBreakdown || []).length ? `
                   <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
@@ -1639,7 +1645,7 @@
               </div>
               <div class="pt-card-head" style="margin-top:14px;"><span>${esc(L('insToolsRecent'))}</span></div>
               <div style="max-height:200px;overflow:auto;padding-bottom:8px;">
-                ${(toolStats.recent || []).slice(0, 12).map(tc => `<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--border);font-size:12px;"><span><strong>${esc(tc.name)}</strong> <span class="pt-muted">${esc(tc.preview.slice(0, 44))}</span></span><span class="pt-muted">${esc(tc.status)}</span></div>`).join('')}
+                ${(toolStats.recent || []).slice(0, 12).map(tc => `<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid var(--border);font-size:12px;"><span><strong>${esc(tc.name)}</strong> <span class="pt-muted">${esc(String(tc.preview || '').slice(0, 44))}</span></span><span class="pt-muted">${esc(tc.status)}</span></div>`).join('')}
               </div>
             </div>
           </div>
@@ -1673,7 +1679,7 @@
                   ${comps.map(c => `<tr>
                     <td><strong>${esc(c.model)}</strong></td>
                     <td><span class="pt-tag">${esc(c.vendor)}</span></td>
-                    <td class="num pt-muted">${c.rates.input} / ${c.rates.cache} / ${c.rates.output}</td>
+                    <td class="num pt-muted">${c.rates?.input ?? '--'} / ${c.rates?.cache ?? '--'} / ${c.rates?.output ?? '--'}</td>
                     <td style="min-width:130px;"><div class="pt-bar-track"><div class="pt-bar-fill" style="width:${Math.max(4, Math.round((c.costUsd / maxSimCost) * 100))}%;background:${c.deltaUsd <= 0 ? 'var(--success)' : 'var(--primary)'};"></div></div></td>
                     <td class="num"><strong>${fmtMoney(c.costUsd, state)}</strong></td>
                     <td class="num" style="color:${c.deltaUsd <= 0 ? 'var(--success)' : 'var(--err)'};">${c.deltaUsd >= 0 ? '+' : ''}${c.deltaPercent}%</td>
@@ -1914,7 +1920,7 @@
           <div class="pt-metrics">
             <div class="pt-card pt-metric"><div class="pt-muted">${esc(L('diagDaemonMem'))}</div><div class="pt-value">${p.memory?.rssMb ?? '--'} MB</div><div class="pt-muted">${esc(L('diagDaemonMemMeta', { used: p.memory?.heapUsedMb ?? '--', total: p.memory?.heapTotalMb ?? '--', up: p.uptimeSec }))}</div></div>
             <div class="pt-card pt-metric"><div class="pt-muted">${esc(L('diagEventLoop'))}</div><div class="pt-value">${p.eventLoop?.p95Ms ?? 0} ms</div><div class="pt-muted">${esc(L('diagEventLoopMeta', { p50: p.eventLoop?.p50Ms ?? 0, max: p.eventLoop?.maxMs ?? 0 }))}</div></div>
-            <div class="pt-card pt-metric"><div class="pt-muted">${esc(L('diagCdpTargets'))}</div><div class="pt-value">${perf?.cdp?.attachedTargets ?? 0}</div><div class="pt-muted">${(p.caches || []).map(c => `${c.name} ${c.hitRatePercent ?? '--'}%`).join(' · ') || esc(L('diagCacheWarming'))}</div></div>
+            <div class="pt-card pt-metric"><div class="pt-muted">${esc(L('diagCdpTargets'))}</div><div class="pt-value">${perf?.cdp?.attachedTargets ?? 0}</div><div class="pt-muted">${(p.caches || []).map(c => `${esc(c.name)} ${c.hitRatePercent ?? '--'}%`).join(' · ') || esc(L('diagCacheWarming'))}</div></div>
           </div>
           <div class="pt-card">
             <div class="pt-card-head"><span>${esc(L('diagTableTitle'))}</span></div>
@@ -2339,20 +2345,22 @@
     });
 
     shadow.getElementById('pt-proxy-detect')?.addEventListener('click', async () => {
-      const res = await rpc('detectProxies');
-      const box = shadow.getElementById('pt-proxy-result');
+      const res = await rpc('detectProxies').catch(err => ({ proxies: [], error: err?.message || String(err) }));
       if (res?.proxies?.length) {
         const first = res.proxies[0].url;
-        await rpc('updateSettings', { proxyUrl: first });
-        if (box) box.textContent = L('msgProxyFound', { list: res.proxies.map(p => `${p.label}`).join(' / '), first });
+        await rpc('updateSettings', { proxyUrl: first }).catch(() => {});
+        const text = L('msgProxyFound', { list: res.proxies.map(p => `${p.label}`).join(' / '), first });
         await onStateChange();
-      } else if (box) {
-        box.textContent = L('msgProxyNone');
+        const box = shadow.getElementById('pt-proxy-result');
+        if (box) box.textContent = text;
+      } else {
+        const box = shadow.getElementById('pt-proxy-result');
+        if (box) box.textContent = res?.error ? L('msgFail', { err: res.error }) : L('msgProxyNone');
       }
     });
     shadow.getElementById('pt-proxy-test')?.addEventListener('click', async () => {
       const url = shadow.getElementById('pt-proxy-url')?.value || s.proxyUrl;
-      const res = await rpc('testProxy', { proxyUrl: url });
+      const res = await rpc('testProxy', { proxyUrl: url }).catch(err => ({ ok: false, error: err?.message || String(err) }));
       const box = shadow.getElementById('pt-proxy-result');
       if (box) box.textContent = res.ok ? L('msgProxyOk', { ms: res.latencyMs }) : L('msgFail', { err: res.error });
     });
@@ -2374,12 +2382,12 @@
     });
 
     shadow.getElementById('pt-check-update')?.addEventListener('click', async () => {
-      const res = await rpc('checkUpdate');
+      const res = await rpc('checkUpdate', {}, 30_000).catch(err => ({ ok: false, error: err?.message || String(err) }));
       const msg = shadow.getElementById('pt-update-msg');
       if (msg) msg.textContent = res.ok ? (res.updateAvailable ? L('msgUpdateAvail', { ver: res.latestVersion, mode: res.mode }) : L('msgUpdateLatest', { ver: res.currentVersion, mode: res.mode })) : L('msgFail', { err: res.error });
     });
     shadow.getElementById('pt-apply-update')?.addEventListener('click', async () => {
-      const res = await rpc('applyUpdate');
+      const res = await rpc('applyUpdate', {}, 120_000).catch(err => ({ status: 'failed', error: err?.message || String(err) }));
       const msg = shadow.getElementById('pt-update-msg');
       if (msg) msg.textContent = `${L('msgStateStatus', { status: res.status })}${res.error ? ` (${res.error})` : ''}`;
     });
@@ -2401,9 +2409,12 @@
     shadow.getElementById('pt-sync-now')?.addEventListener('click', async () => {
       const patch = await persistSyncInputs();
       const res = await rpc('syncUsageNow', { syncDir: patch.syncDir }).catch(err => ({ ok: false, error: err.message }));
-      const msg = shadow.getElementById('pt-sync-msg');
-      if (msg) msg.textContent = res?.ok ? L('msgSyncOk', { n: res.deviceCount || 1 }) : L('msgFail', { err: res?.error || 'unknown' });
+      const text = res?.ok ? L('msgSyncOk', { n: res.deviceCount || 1 }) : L('msgFail', { err: res?.error || 'unknown' });
       ctx.onSyncSummary(res);
+      setTimeout(() => {
+        const msg = shadow.getElementById('pt-sync-msg');
+        if (msg) msg.textContent = text;
+      }, 0);
     });
     shadow.getElementById('pt-wd-test')?.addEventListener('click', async () => {
       const patch = await persistSyncInputs();
@@ -2420,9 +2431,10 @@
     shadow.getElementById('pt-wd-pull')?.addEventListener('click', async () => {
       await persistSyncInputs();
       const res = await rpc('webdavPull', { password: shadow.getElementById('pt-wd-pass')?.value || undefined }).catch(err => ({ ok: false, error: err.message }));
-      const msg = shadow.getElementById('pt-sync-msg');
-      if (msg) msg.textContent = res.ok ? L('msgWdPulled') : L('msgFail', { err: res.error });
+      const text = res.ok ? L('msgWdPulled') : L('msgFail', { err: res.error });
       if (res.ok) await onStateChange();
+      const msg = shadow.getElementById('pt-sync-msg');
+      if (msg) msg.textContent = text;
     });
 
     // Beta AI Providers
@@ -2444,7 +2456,8 @@
     for (const b of shadow.querySelectorAll('[data-test-prov]')) {
       b.addEventListener('click', async () => {
         const prov = (s.externalProviders || [])[Number(b.getAttribute('data-test-prov'))];
-        const res = await rpc('testAiProvider', prov);
+        if (!prov) return;
+        const res = await rpc('testAiProvider', prov).catch(err => ({ ok: false, error: err?.message || String(err) }));
         const msg = shadow.getElementById('pt-prov-msg');
         if (msg) msg.textContent = res.ok ? L('msgProvOk', { n: res.modelCount }) : L('msgFail', { err: res.error });
       });

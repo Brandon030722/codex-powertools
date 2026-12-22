@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
+import { closeSync, existsSync, linkSync, mkdirSync, openSync, readFileSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createAnalyticsCache } from '../lib/analytics.mjs';
@@ -35,14 +35,18 @@ export function isPidAlive(pid) {
 function acquireDaemonLock(dataDir) {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const lockPath = join(dataDir, 'daemon.lock');
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const tmpLock = join(dataDir, `daemon.lock.${process.pid}.${attempt}.tmp`);
     try {
-      const fd = openSync(lockPath, 'wx', 0o600);
+      const fd = openSync(tmpLock, 'wx', 0o600);
       writeSync(fd, String(process.pid));
       closeSync(fd);
+      linkSync(tmpLock, lockPath);
+      try { unlinkSync(tmpLock); } catch {}
       return lockPath;
     } catch (err) {
-      if (err?.code !== 'EEXIST') return '';
+      try { if (existsSync(tmpLock)) unlinkSync(tmpLock); } catch {}
+      if (err?.code !== 'EEXIST') return null;
       try {
         const holder = Number(readFileSync(lockPath, 'utf8').trim());
         if (isPidAlive(holder) && holder !== process.pid) return null;
@@ -50,7 +54,7 @@ function acquireDaemonLock(dataDir) {
       try { unlinkSync(lockPath); } catch {}
     }
   }
-  return '';
+  return null;
 }
 
 function releaseDaemonLock(lockPath) {
@@ -180,21 +184,28 @@ export async function runDaemon() {
     if (settingsStore.get().autoCheckUpdates) {
       void updater.checkForUpdates().catch(() => {});
     }
-  }, 4 * 60 * 60 * 1000);
+  }, 2 * 60 * 60 * 1000);
   periodicUpdateTimer.unref?.();
 
+  let shuttingDown = false;
   const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     clearTimeout(updateCheckTimer);
     clearInterval(periodicUpdateTimer);
-    profiler.dispose();
-    await cdpHost.dispose?.();
-    await srv.close();
     try {
-      const curRt = readJsonSafe(paths.runtimeFile, null);
-      if (curRt?.pid === process.pid) unlinkSync(paths.runtimeFile);
-    } catch {}
-    releaseDaemonLock(lockPath);
-    process.exit(0);
+      sharpnessProbe?.dispose?.();
+      profiler.dispose();
+      await cdpHost.dispose?.();
+      await srv.close();
+    } catch {} finally {
+      try {
+        const curRt = readJsonSafe(paths.runtimeFile, null);
+        if (curRt?.pid === process.pid) unlinkSync(paths.runtimeFile);
+      } catch {}
+      releaseDaemonLock(lockPath);
+      process.exit(0);
+    }
   };
   process.once('SIGINT', shutdown);
   process.once('SIGTERM', shutdown);

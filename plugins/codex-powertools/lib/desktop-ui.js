@@ -175,7 +175,26 @@
 
   const esc = s => String(s ?? '')
     .replaceAll('&', '&amp;').replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+    .replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+  const safeColor = (c, fb = '#64748b') => {
+    const s = String(c ?? '').trim();
+    return /^#[0-9a-fA-F]{3,8}$/.test(s) || s === 'currentColor' ? s : fb;
+  };
+  const safeLevel = v => Math.max(0, Math.min(4, Math.trunc(Number(v) || 0)));
+  const verdictColor = v => (
+    v === 'routed-legacy' ? '#ef4444'
+      : v === 'routed-weak' ? '#d97706'
+        : v === 'effort-throttled' ? '#d97706'
+          : v === 'invalid' ? '#64748b'
+            : '#10b981'
+  );
+  const verdictBg = v => (
+    v === 'routed-legacy' ? 'rgba(239,68,68,0.14)'
+      : v === 'routed-weak' || v === 'effort-throttled' ? 'rgba(245,158,11,0.14)'
+        : v === 'invalid' ? 'rgba(100,116,139,0.14)'
+          : 'rgba(16,185,129,0.12)'
+  );
 
   function fmtTokens(n) {
     const v = Number(n) || 0;
@@ -551,6 +570,12 @@
     }
   }
 
+  function ensureSharpnessTick() {
+    if (!disposed && workspaceOpen && activeTab === 'overview' && (sharpnessRunning || state?.sharpness?.running)) {
+      if (!sharpnessTickTimer) sharpnessTickTimer = setInterval(syncSharpnessProgressDom, 250);
+    }
+  }
+
   function syncSharpnessProgressDom() {
     if (disposed || !workspaceOpen || (!sharpnessRunning && !state?.sharpness?.running)) {
       stopSharpnessTick();
@@ -568,7 +593,7 @@
     const fill = sh.getElementById('pt-sharp-prog-fill');
     if (fill && runSt?.stage !== 'preparing' && runSt?.stage !== 'grading') {
       const trial = Math.max(1, Number(runSt?.trial) || 1);
-      const total = Math.max(1, Number(runSt?.totalTrials) || 1);
+      const total = Math.max(1, Number(runSt?.totalTrials) || (sharpnessMode === 'deep' ? 3 : 1));
       const basePct = ((trial - 1) / total) * 100;
       const trialSpan = 100 / total;
       const innerPct = Math.min(86, 18 + Math.round(sec * 3.1));
@@ -577,7 +602,7 @@
   }
 
   async function triggerSharpnessProbe(model = '', mode = sharpnessMode) {
-    if (sharpnessRunning) return;
+    if (sharpnessRunning || state?.sharpness?.running) return;
     const normMode = mode === 'deep' ? 'deep' : 'fast';
     sharpnessRunning = true;
     sharpnessStartedAt = Date.now();
@@ -587,7 +612,7 @@
     renderAllAnchors();
     if (workspaceOpen) void renderWorkspaceOverlay();
     try {
-      const res = await rpc('runSharpnessProbe', { model: model || '', mode: normMode }, normMode === 'deep' ? 240000 : 110000);
+      const res = await rpc('runSharpnessProbe', { model: model || '', mode: normMode }, normMode === 'deep' ? 300000 : 120000);
       if (res?.summary) {
         state = { ...state, sharpness: res.summary };
       }
@@ -798,7 +823,7 @@
         btn.parentElement?.insertAdjacentElement('afterend', mon);
       }
       mon.innerHTML = `<div style="font-weight:600;display:flex;justify-content:space-between;"><span>${esc(tr('monRunning', { n: running.length }))}</span></div>` +
-        running.slice(0, 3).map(t => `<div style="opacity:0.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">• ${esc(t.threadId.slice(0, 8))} · ${esc(t.currentTool || (t.status === 'compacting' ? tr('monCompacting') : 'thinking'))}</div>`).join('');
+        running.slice(0, 3).map(t => `<div style="opacity:0.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">• ${esc(String(t.threadId || '').slice(0, 8))} · ${esc(t.currentTool || (t.status === 'compacting' ? tr('monCompacting') : 'thinking'))}</div>`).join('');
     } else if (mon) {
       mon.remove();
     }
@@ -1102,15 +1127,17 @@
           sharpEl.title = tr('sharpRunning');
           sharpEl.innerHTML = `${sharpSvg(mutedTone ? 'currentColor' : '#635bff')}<span>…</span>`;
         } else if (latest) {
+          const lv = safeLevel(latest.level);
+          const sc = Number(latest.score) || 0;
           const drift = Boolean(latest.drift?.detected);
           const legacyRoute = latest.generation?.verdict === 'routed-legacy';
           const warnFlag = drift || legacyRoute;
-          const col = mutedTone ? 'currentColor' : (warnFlag ? '#ef4444' : (latest.color || '#10b981'));
-          const baseTip = tr('sharpChipTestedTip', { lv: latest.level, score: latest.score, model: latest.model || 'default' });
+          const col = safeColor(mutedTone ? 'currentColor' : (warnFlag ? '#ef4444' : latest.color), '#10b981');
+          const baseTip = tr('sharpChipTestedTip', { lv, score: sc, model: latest.model || 'default' });
           const genTip = latest.generation?.label ? ` · ${tr('sharpGenLabel')}: ${latest.generation.label}` : '';
           const driftTip = drift ? ` · ${tr('sharpDriftWarn', { base: latest.drift.baselineCutoff || '--', cur: latest.drift.currentCutoff || '--' })}` : (legacyRoute ? ` · ${tr('sharpVerdictLegacy')}` : '');
           sharpEl.title = `${baseTip}${genTip}${driftTip}`;
-          sharpEl.innerHTML = `${sharpSvg(col)}<span style="color:${col};font-weight:500;">Lv.${latest.level}${warnFlag ? '!' : ''}</span>`;
+          sharpEl.innerHTML = `${sharpSvg(col)}<span style="color:${col};font-weight:500;">Lv.${lv}${warnFlag ? '!' : ''}</span>`;
         } else {
           sharpEl.title = tr('sharpChipTip');
           sharpEl.innerHTML = `${sharpSvg('currentColor')}<span>IQ</span>`;
@@ -1196,7 +1223,7 @@
         <div class="kv"><span>${esc(tr('popCtxUsed'))}</span><strong>${ctx ? `${fmtTokens(ctx.usedTokens)} / ${fmtTokens(ctx.maxTokens || 0)} (${ctx.usedPercent ?? '--'}%)` : '--'}</strong></div>
         ${dna.length ? (() => {
           const shortLabels = { system: tr('dnaSys'), tools: tr('dnaTools'), assistant: tr('dnaAssistant'), user: tr('dnaUser'), reasoning: tr('dnaReasoning') };
-          return `<div style="margin:3px 0 5px;"><div style="display:flex;height:6px;border-radius:9999px;overflow:hidden;background:rgba(127,127,127,0.16);">${dna.filter(x => x.sharePercent > 0).map(x => `<span title="${esc(shortLabels[x.key] || x.label)} ${x.sharePercent}%" style="width:${x.sharePercent}%;background:${x.color};display:block;"></span>`).join('')}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:10.5px;color:${dark ? '#98a2b3' : '#667085'};">${dna.slice(0, 4).map(x => `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:6px;height:6px;border-radius:50%;background:${x.color};display:inline-block;"></i>${esc(shortLabels[x.key] || x.label)} ${x.sharePercent}%</span>`).join('')}</div></div>`;
+          return `<div style="margin:3px 0 5px;"><div style="display:flex;height:6px;border-radius:9999px;overflow:hidden;background:rgba(127,127,127,0.16);">${dna.filter(x => x.sharePercent > 0).map(x => `<span title="${esc(shortLabels[x.key] || x.label)} ${Number(x.sharePercent) || 0}%" style="width:${Number(x.sharePercent) || 0}%;background:${safeColor(x.color)};display:block;"></span>`).join('')}</div><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:10.5px;color:${dark ? '#98a2b3' : '#667085'};">${dna.slice(0, 4).map(x => `<span style="display:inline-flex;align-items:center;gap:3px;"><i style="width:6px;height:6px;border-radius:50%;background:${safeColor(x.color)};display:inline-block;"></i>${esc(shortLabels[x.key] || x.label)} ${Number(x.sharePercent) || 0}%</span>`).join('')}</div></div>`;
         })() : ''}
         <div class="kv"><span>${esc(tr('popCtxTotal'))}</span><strong>${fmtTokens(sess?.totalTokens || 0)}</strong></div>
         <div class="kv"><span>${esc(tr('popCtxSplit'))}</span><strong>${fmtTokens(sess?.newInputTokens || 0)} / ${fmtTokens(sess?.cacheReadTokens || 0)}</strong></div>
@@ -1242,7 +1269,8 @@
       const sharp = state?.sharpness || { latest: null, running: false, avgScore7d: null, deltaFromAvg: null };
       const latest = sharp.latest || null;
       const isRun = Boolean(sharpnessRunning || sharp.running);
-      const col = latest?.color || '#64748b';
+      const col = safeColor(latest?.color, '#64748b');
+      const lv = safeLevel(latest?.level);
       const checkLabel = key => ({
         logic: tr('sharpCheckLogic'),
         code_trace: tr('sharpCheckCode'),
@@ -1255,19 +1283,32 @@
         <div class="hd"><span>${esc(tr('sharpTitle'))}</span><span class="muted">${esc(latest?.model || sess?.model || tr('sharpModelAuto'))}</span></div>
         ${latest ? `
           <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;border-radius:9px;background:${dark ? 'rgba(255,255,255,0.04)' : '#f8f9fb'};border:1px solid ${col}44;margin-bottom:8px;">
-            <span style="font-weight:700;color:${col};font-size:14px;">Lv.${latest.level} · ${esc(tr(`sharpLv${latest.level}`))}</span>
-            <strong style="font-size:15px;font-variant-numeric:tabular-nums;">${latest.score}/100</strong>
+            <span style="font-weight:700;color:${col};font-size:14px;">Lv.${lv} · ${esc(tr(`sharpLv${lv}`))}</span>
+            <strong style="font-size:15px;font-variant-numeric:tabular-nums;">${Number(latest.score) || 0}/100</strong>
           </div>
-          ${(latest.checks || []).map(c => `<div class="kv" title="${esc(tr('sharpExpectedTip', { exp: c.expected, act: c.actual }))}"><span>${c.passed ? '✓' : '✕'} ${esc(checkLabel(c.key))}</span><strong style="color:${c.passed ? '#10b981' : '#ef4444'};">${c.passed ? `+${c.weight}` : '0'}</strong></div>`).join('')}
+          ${(latest.checks || []).map(c => {
+            const w = Number(c.weight) || 0;
+            const earned = c.earned != null ? Number(c.earned) || 0 : (c.passed ? w : 0);
+            const partial = !c.passed && earned > 0;
+            const stCol = c.passed ? '#10b981' : (partial ? '#d97706' : '#ef4444');
+            const stTxt = c.passed ? `+${w}` : (partial ? `+${earned}/${w}` : '0');
+            return `<div class="kv" title="${esc(tr('sharpExpectedTip', { exp: c.expected, act: c.actual }))}"><span>${c.passed ? '✓' : (partial ? '◐' : '✕')} ${esc(checkLabel(c.key))}</span><strong style="color:${stCol};">${stTxt}</strong></div>`;
+          }).join('')}
           ${!latest.jsonStrict ? `<div class="muted" style="color:#d97706;margin-top:4px;">${esc(tr('sharpStrictJsonWarn'))}</div>` : ''}
           ${latest.knowledge ? (() => {
             const kn = latest.knowledge;
             const dr = latest.drift;
-            const eraRow = (kn.items || []).map(it => `<span style="padding:1px 6px;border-radius:9999px;font-size:10.5px;border:1px solid ${it.status === 'known' ? '#10b98155' : (it.status === 'wrong' ? '#ef444455' : 'rgba(127,127,127,0.3)')};color:${it.status === 'known' ? '#10b981' : (it.status === 'wrong' ? '#ef4444' : 'inherit')};">${esc(it.era)} ${it.status === 'known' ? '✓' : (it.status === 'wrong' ? '✕' : '–')}</span>`).join('');
+            const chipRows = Array.isArray(kn.tierResults) && kn.tierResults.length
+              ? kn.tierResults.map(t => {
+                  const st = t.knownCount > 0 ? 'known' : (t.wrongCount > 0 ? 'wrong' : 'unknown');
+                  return { era: t.era, status: st, label: `${t.era} ${t.knownCount}/${t.totalCount}` };
+                })
+              : (kn.items || []).map(it => ({ era: it.era, status: it.status, label: `${it.era} ${it.status === 'known' ? '✓' : (it.status === 'wrong' ? '✕' : '–')}` }));
+            const eraRow = chipRows.map(it => `<span style="padding:1px 6px;border-radius:9999px;font-size:10.5px;border:1px solid ${it.status === 'known' ? '#10b98155' : (it.status === 'wrong' ? '#ef444455' : 'rgba(127,127,127,0.3)')};color:${it.status === 'known' ? '#10b981' : (it.status === 'wrong' ? '#ef4444' : 'inherit')};">${esc(it.label)}</span>`).join('');
             return `
               <div style="margin-top:8px;padding-top:7px;border-top:1px solid ${dark ? 'rgba(255,255,255,0.09)' : 'rgba(26,28,31,0.08)'};">
                 <div class="kv"><span>${esc(tr('sharpKnowledgeHits', { known: kn.knownCount, total: kn.totalCount }))}</span><strong style="color:#5b5bd6;">${esc(kn.estimatedCutoff || tr('sharpKnowledgePre'))}</strong></div>
-                ${latest.generation?.label ? `<div style="margin:4px 0;padding:4px 7px;border-radius:7px;font-size:11px;font-weight:600;background:${latest.generation.verdict === 'routed-legacy' ? 'rgba(239,68,68,0.14)' : (latest.generation.verdict === 'routed-weak' ? 'rgba(245,158,11,0.14)' : 'rgba(16,185,129,0.12)')};color:${latest.generation.verdict === 'routed-legacy' ? '#ef4444' : (latest.generation.verdict === 'routed-weak' ? '#d97706' : '#10b981')};">${esc(tr('sharpGenLabel'))}: ${esc(latest.generation.label)}</div>` : ''}
+                ${latest.generation?.label ? `<div style="margin:4px 0;padding:4px 7px;border-radius:7px;font-size:11px;font-weight:600;background:${verdictBg(latest.generation.verdict)};color:${verdictColor(latest.generation.verdict)};">${esc(tr('sharpGenLabel'))}: ${esc(latest.generation.label)}</div>` : ''}
                 <div style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 5px;">${eraRow}</div>
                 <div class="kv"><span>${kn.trapPassed ? '✓ ' + esc(tr('sharpTrapPass')) : '✕ ' + esc(tr('sharpTrapFail', { act: String(kn.trapActual || '').slice(0, 18) }))}</span><strong style="color:${kn.trapPassed ? '#10b981' : '#ef4444'};">${kn.trapPassed ? 'OK' : '!'}</strong></div>
                 ${kn.usedTools ? `<div class="muted" style="color:#d97706;margin-top:3px;">${esc(tr('sharpUsedToolsWarn'))}</div>` : ''}
@@ -1505,9 +1546,15 @@
     const lc = upd?.lastCheck || null;
     const curVer = state?.version || upd?.currentVersion || '';
     const nextVer = lc?.latestVersion || '';
-    const busyStatus = upd?.status === 'downloading' || upd?.status === 'verifying' || upd?.status === 'installing' || upd?.status === 'relaunching';
+    const updAgeMs = upd?.updatedAt ? (Date.now() - Number(upd.updatedAt)) : 0;
+    const rawBusyStatus = upd?.status === 'downloading' || upd?.status === 'verifying' || upd?.status === 'installing' || upd?.status === 'relaunching';
+    const busyStale = rawBusyStatus && updAgeMs > 120_000;
+    const busyStatus = rawBusyStatus && !busyStale;
+    if (busyStale && !updatePillError) {
+      updatePillError = 'timeout';
+    }
     const hasUpdate = Boolean(lc?.updateAvailable && isNewerVersion(nextVer, curVer));
-    const shouldShow = hasUpdate || updatePillBusy || busyStatus;
+    const shouldShow = hasUpdate || updatePillBusy || busyStatus || busyStale;
 
     if (!shouldShow) {
       updatePillError = '';
@@ -1536,9 +1583,10 @@
           updatePillResetTimer = null;
           if (!disposed && updatePillBusy) {
             updatePillBusy = false;
+            updatePillError = 'timeout';
             mountUpdatePill();
           }
-        }, 60_000);
+        }, 125_000);
         mountUpdatePill();
         try {
           const res = await rpc('applyUpdate', { autoRelaunch: true }, 120_000);
@@ -1706,14 +1754,15 @@
           const sharp = state?.sharpness;
           const latest = sharp?.latest;
           const isRun = Boolean(sharpnessRunning || sharp?.running);
-          const col = latest?.color || '#64748b';
+          const col = safeColor(latest?.color, '#64748b');
+          const lv = safeLevel(latest?.level);
           const kn = latest?.knowledge || null;
           const dr = latest?.drift || null;
           return `<div class="card">
-            <div class="card-hd"><span>${esc(tr('sharpTitle'))}</span><span class="muted" style="color:${esc(col)};font-weight:600;">${latest ? `Lv.${latest.level} · ${latest.score}` : '--'}</span></div>
-            <div class="muted">${esc(latest ? `${tr(`sharpLv${latest.level}`)} · ${latest.passedCount}/${latest.totalCount}` : tr('sharpUntested'))}</div>
+            <div class="card-hd"><span>${esc(tr('sharpTitle'))}</span><span class="muted" style="color:${col};font-weight:600;">${latest ? `Lv.${lv} · ${Number(latest.score) || 0}` : '--'}</span></div>
+            <div class="muted">${esc(latest ? `${tr(`sharpLv${lv}`)} · ${latest.passedCount}/${latest.totalCount}` : tr('sharpUntested'))}</div>
             ${kn ? `<div class="muted" style="font-size:11px;margin-top:3px;color:${kn.trapPassed ? '#5b5bd6' : '#ef4444'};">${esc(tr('sharpKnowledgeCutoff', { era: kn.estimatedCutoff || tr('sharpKnowledgePre') }))} · ${esc(kn.trapPassed ? tr('sharpTrapPass') : tr('sharpTrapFail', { act: String(kn.trapActual || '').slice(0, 14) }))}</div>` : ''}
-            ${latest?.generation?.label ? `<div style="font-size:10.5px;margin-top:2px;font-weight:600;color:${latest.generation.verdict === 'routed-legacy' ? '#ef4444' : (latest.generation.verdict === 'routed-weak' ? '#d97706' : '#10b981')};">${esc(latest.generation.label)}</div>` : ''}
+            ${latest?.generation?.label ? `<div style="font-size:10.5px;margin-top:2px;font-weight:600;color:${verdictColor(latest.generation.verdict)};">${esc(latest.generation.label)}</div>` : ''}
             ${dr?.detected ? `<div style="font-size:11px;font-weight:600;color:#ef4444;margin-top:3px;">⚠ ${esc(tr('sharpDriftWarn', { base: dr.baselineCutoff || '--', cur: dr.currentCutoff || '--' }))}</div>` : ''}
             <button class="full-btn" id="pt-rd-sharp-run" ${isRun ? 'disabled' : ''}>${sharpSvg(col, 13)}<span>${esc(isRun ? tr('sharpRunning') : tr('sharpRunBtn'))}</span></button>
           </div>`;
@@ -1917,6 +1966,7 @@
     if (disposed || !workspaceOpen || myRenderSeq !== renderSeq) return;
     const curHost = document.getElementById(WORKSPACE_ID);
     if (!curHost?.shadowRoot) return;
+    ensureSharpnessTick();
 
     await globalThis.__codexPowertoolsRenderWorkspace(curHost.shadowRoot, {
       state,
@@ -1975,7 +2025,10 @@
         sharpnessMode = m === 'deep' ? 'deep' : 'fast';
         void renderWorkspaceOverlay();
       },
-      onRunSharpnessProbe: async (m, modeArg) => { await triggerSharpnessProbe(m || sharpnessModel || '', modeArg || sharpnessMode); },
+      onRunSharpnessProbe: async (m, modeArg) => {
+        const pickedModel = m !== undefined ? m : sharpnessModel;
+        await triggerSharpnessProbe(pickedModel || '', modeArg || sharpnessMode);
+      },
       onToggleSharpnessDetails: () => {
         sharpnessDetailsOpen = !sharpnessDetailsOpen;
         void renderWorkspaceOverlay();
@@ -2520,6 +2573,8 @@
     const nextSeq = Number(nextState?.live?.finishedSeq) || 0;
     const prevSharpSig = sharpnessSignature(state?.sharpness);
     const nextSharpSig = sharpnessSignature(nextState?.sharpness);
+    const prevUpdSig = `${state?.updateStatus?.status || ''}|${state?.updateStatus?.lastCheck?.latestVersion || ''}`;
+    const nextUpdSig = `${nextState?.updateStatus?.status || ''}|${nextState?.updateStatus?.lastCheck?.latestVersion || ''}`;
     state = nextState;
     if (nextSeq > prevSeq) {
       lastPlayedSeq = nextSeq;
@@ -2529,12 +2584,14 @@
     }
     const serverRunning = Boolean(nextState?.sharpness?.running);
     if (serverRunning && workspaceOpen && activeTab === 'overview') {
-      if (!sharpnessTickTimer) sharpnessTickTimer = setInterval(syncSharpnessProgressDom, 250);
+      ensureSharpnessTick();
     } else if (!sharpnessRunning && !serverRunning) {
       stopSharpnessTick();
     }
     renderAllAnchors();
     if (workspaceOpen && activeTab === 'overview' && nextSharpSig !== prevSharpSig) {
+      void renderWorkspaceOverlay();
+    } else if (workspaceOpen && activeTab === 'settings' && nextUpdSig !== prevUpdSig) {
       void renderWorkspaceOverlay();
     }
   };

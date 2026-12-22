@@ -51,6 +51,8 @@ export function compareVersions(a, b) {
 }
 
 const MAX_UPDATE_BYTES = 25 * 1024 * 1024;
+const MAX_METADATA_BYTES = 1024 * 1024;
+const MAX_TAR_ENTRIES = 5000;
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 
 function isSafeHttpsUpdateUrl(raw) {
@@ -58,10 +60,36 @@ function isSafeHttpsUpdateUrl(raw) {
   try {
     const u = new URL(raw.trim());
     if (u.protocol !== 'https:') return false;
-    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-    if (host === 'localhost' || host === '::1' || host.endsWith('.local')) return false;
-    if (/^(?:127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host)) return false;
+    if (u.username || u.password) return false;
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+    if (!host) return false;
+    if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.localhost')) return false;
+    if (host === '::' || host === '::1' || host === '0:0:0:0:0:0:0:1') return false;
+    if (/^::ffff:/i.test(host) || /^fe[89ab][0-9a-f]?:/i.test(host) || /^f[cd][0-9a-f]{2}:/i.test(host)) return false;
+    if (/^(?:127\.|10\.|0\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(host)) return false;
     return true;
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedUpdateDownloadUrl(raw, meta, settings) {
+  if (!isSafeHttpsUpdateUrl(raw)) return false;
+  try {
+    const u = new URL(raw.trim());
+    const host = u.hostname.toLowerCase().replace(/\.+$/, '');
+    const gh = parseGithubRepo(meta?.githubUrl);
+    if (gh) {
+      if (host === 'objects.githubusercontent.com' || host === 'release-assets.githubusercontent.com') return true;
+      const prefix = `/${gh.owner}/${gh.repo}/releases/download/`;
+      if (host === 'github.com' && u.pathname.startsWith(prefix)) return true;
+    }
+    const manifestRaw = settings?.updateManifestUrl || meta?.updateManifestUrl || '';
+    if (manifestRaw && isSafeHttpsUpdateUrl(manifestRaw)) {
+      const mOrigin = new URL(manifestRaw.trim()).origin;
+      if (u.origin === mOrigin) return true;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -71,9 +99,22 @@ async function readBoundedResponseBuffer(res, maxBytes = MAX_UPDATE_BYTES) {
   const cl = Number(res.headers?.get?.('content-length') || 0);
   if (cl > maxBytes) throw new Error('Update download exceeds maximum allowed size (25MB)');
   if (!res.body?.getReader) {
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.length > maxBytes) throw new Error('Update download exceeds maximum allowed size (25MB)');
-    return buf;
+    if (typeof res.arrayBuffer === 'function') {
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > maxBytes) throw new Error('Response exceeds maximum allowed size');
+      return buf;
+    }
+    if (typeof res.text === 'function') {
+      const buf = Buffer.from(await res.text(), 'utf8');
+      if (buf.length > maxBytes) throw new Error('Response exceeds maximum allowed size');
+      return buf;
+    }
+    if (typeof res.json === 'function') {
+      const buf = Buffer.from(JSON.stringify(await res.json()), 'utf8');
+      if (buf.length > maxBytes) throw new Error('Response exceeds maximum allowed size');
+      return buf;
+    }
+    throw new Error('Response body is unreadable');
   }
   const reader = res.body.getReader();
   const chunks = [];
@@ -114,9 +155,11 @@ export function selectCandidateRelease(releases, { currentVersion, channel = 'st
   const normChannel = normalizeUpdateChannel(channel);
   let best = null;
   for (const rel of Array.isArray(releases) ? releases : []) {
+    if (!rel || typeof rel !== 'object') continue;
     const ver = String(rel.version || rel.tag_name || '').replace(/^v/i, '');
-    if (!parseSemver(ver)) continue;
-    const isPre = Boolean(rel.prerelease || ver.includes('-'));
+    const parsed = parseSemver(ver);
+    if (!parsed) continue;
+    const isPre = Boolean(rel.prerelease || parsed.prerelease.length > 0);
     if (normChannel === 'stable' && isPre) continue;
     const cmp = compareVersions(ver, currentVersion);
     if (cmp == null || cmp <= 0) continue;
@@ -154,6 +197,7 @@ export async function fetchSafeHttps(url, { fetchImpl = fetch, headers, timeoutM
     const status = Number(res?.status || 0);
     if (status >= 300 && status < 400) {
       const location = res.headers?.get?.('location');
+      try { await res.body?.cancel?.(); } catch {}
       if (!location) throw new Error(`Redirect HTTP ${status} missing Location header`);
       if (hop >= maxRedirects) throw new Error('Too many redirects');
       const next = new URL(location, cur).toString();
@@ -171,6 +215,7 @@ export function validateTarEntries(entries) {
     .map(e => String(e || '').trim())
     .filter(Boolean);
   if (!list.length) return { ok: false, error: 'Archive is empty' };
+  if (list.length > MAX_TAR_ENTRIES) return { ok: false, error: `Archive exceeds maximum entry count (${MAX_TAR_ENTRIES})` };
   for (const entry of list) {
     if (entry.includes('\0')) return { ok: false, error: 'Archive contains null byte in path' };
     if (entry.startsWith('/') || entry.startsWith('\\') || /^[A-Za-z]:/.test(entry)) {
@@ -200,14 +245,16 @@ async function extractSafeTarGz(archivePath, destDir) {
     timeout: 20_000
   });
   for (const line of verbOut.split(/\r?\n/)) {
-    if (/^[lh]/.test(line.trim())) {
-      throw new Error('Archive contains disallowed link entry');
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (!/^[-d]/.test(trimmed)) {
+      throw new Error('Archive contains disallowed non-regular entry');
     }
   }
 
   rmSync(destDir, { recursive: true, force: true });
   mkdirSync(destDir, { recursive: true, mode: 0o700 });
-  await execFileAsync('tar', ['-xzf', archivePath, '-C', destDir, '--no-same-owner'], {
+  await execFileAsync('tar', ['-xzf', archivePath, '-C', destDir, '--no-same-owner', '--no-same-permissions'], {
     timeout: 30_000
   });
 
@@ -248,9 +295,18 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch, spawnFn
 
   function getUpdateStatus(currentVersion = '') {
     const st = readJsonSafe(statePath, { status: 'idle' });
+    const ver = currentVersion || readProjectMeta(paths.pluginRoot).version;
+    let lastCheck = st?.lastCheck || null;
+    if (lastCheck && typeof lastCheck === 'object' && lastCheck.latestVersion) {
+      const cmp = compareVersions(String(lastCheck.latestVersion), String(ver));
+      if (cmp !== null && cmp <= 0 && lastCheck.updateAvailable) {
+        lastCheck = { ...lastCheck, updateAvailable: false };
+      }
+    }
     return {
       ...st,
-      currentVersion: currentVersion || readProjectMeta(paths.pluginRoot).version,
+      lastCheck,
+      currentVersion: ver,
       channel: normalizeUpdateChannel(settingsStore.get().updateChannel)
     };
   }
@@ -277,7 +333,7 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch, spawnFn
       try {
         const res = await fetchSafeHttps(manifestUrl, { fetchImpl, timeoutMs: 8000 });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const payload = await res.json();
+        const payload = JSON.parse((await readBoundedResponseBuffer(res, MAX_METADATA_BYTES)).toString('utf8'));
         const list = Array.isArray(payload?.releases) ? payload.releases : [payload];
         const candidate = selectCandidateRelease(list, { currentVersion, channel: activeChannel });
         const result = {
@@ -295,7 +351,9 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch, spawnFn
         saveState({ lastCheck: result, status: 'checked', error: '' });
         return result;
       } catch (err) {
-        return { ok: false, mode: 'manifest', currentVersion, channel: activeChannel, error: err?.message || String(err) };
+        const msg = err?.message || String(err);
+        saveState({ status: 'error', error: msg });
+        return { ok: false, mode: 'manifest', currentVersion, channel: activeChannel, error: msg };
       }
     }
 
@@ -309,10 +367,10 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch, spawnFn
           timeoutMs: 8000
         });
         if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
-        const releases = await res.json();
-        const mapped = (Array.isArray(releases) ? releases : []).map(r => {
+        const releases = JSON.parse((await readBoundedResponseBuffer(res, MAX_METADATA_BYTES)).toString('utf8'));
+        const mapped = (Array.isArray(releases) ? releases : []).filter(r => r && typeof r === 'object').map(r => {
           const assets = Array.isArray(r.assets) ? r.assets : [];
-          const tgz = assets.find(a => /\.(tar\.gz|tgz|zip)$/i.test(a.name || ''));
+          const tgz = assets.find(a => /\.(tar\.gz|tgz)$/i.test(a.name || ''));
           const shaAsset = assets.find(a => {
             const n = String(a.name || '');
             if (tgz && n === `${tgz.name}.sha256`) return true;
@@ -336,12 +394,16 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch, spawnFn
           try {
             const shaRes = await fetchSafeHttps(candidate.sha256Url, { fetchImpl, timeoutMs: 8000 });
             if (shaRes.ok) {
-              const shaText = (await shaRes.text()).slice(0, 64 * 1024);
-              const lines = shaText.split(/\r?\n/);
-              const matchedLine = candidate.assetName
-                ? lines.find(l => l.includes(candidate.assetName) && /[a-f0-9]{64}/i.test(l))
-                : null;
-              const match = (matchedLine || shaText).match(/\b([a-f0-9]{64})\b/i);
+              const shaText = (await readBoundedResponseBuffer(shaRes, 64 * 1024)).toString('utf8');
+              const nonEmptyLines = shaText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+              let matchedLine = null;
+              if (candidate.assetName) {
+                const escaped = candidate.assetName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                const nameRe = new RegExp(`(?:^|\\s|\\*)${escaped}(?:$|\\s)`);
+                matchedLine = nonEmptyLines.find(l => nameRe.test(l) && /\b[a-f0-9]{64}\b/i.test(l)) || null;
+              }
+              const targetText = matchedLine || (nonEmptyLines.length === 1 ? nonEmptyLines[0] : '');
+              const match = targetText.match(/\b([a-f0-9]{64})\b/i);
               if (match) candidateSha = match[1].toLowerCase();
             }
           } catch {}
@@ -362,7 +424,9 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch, spawnFn
         saveState({ lastCheck: result, status: 'checked', error: '' });
         return result;
       } catch (err) {
-        return { ok: false, mode: 'github', currentVersion, channel: activeChannel, error: err?.message || String(err) };
+        const msg = err?.message || String(err);
+        saveState({ status: 'error', error: msg });
+        return { ok: false, mode: 'github', currentVersion, channel: activeChannel, error: msg };
       }
     }
 
@@ -417,14 +481,16 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch, spawnFn
 
       // Remote download requires HTTPS public URL, size limit, mandatory 64-hex SHA-256 checksum, and safe tar extraction
       if (targetUrl) {
-        if (!isSafeHttpsUpdateUrl(targetUrl)) {
-          return saveState({ status: 'failed', error: '更新包下载地址必须为公网 HTTPS URL' });
+        const settings = settingsStore.get();
+        if (!isTrustedUpdateDownloadUrl(targetUrl, meta, settings)) {
+          return saveState({ status: 'failed', error: '更新包下载地址不在受信任的发布源中' });
         }
         if (!SHA256_RE.test(targetSha)) {
           return saveState({ status: 'failed', error: '远程更新包必须提供有效的 64 位 SHA-256 校验值' });
         }
         saveState({ status: 'downloading', error: '' });
         const stageDir = join(paths.dataDir, 'update-stage');
+        let extractDir = '';
         rmSync(stageDir, { recursive: true, force: true });
         mkdirSync(stageDir, { recursive: true, mode: 0o700 });
         try {
@@ -447,7 +513,7 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch, spawnFn
           mkdirSync(releasesDir, { recursive: true, mode: 0o700 });
           const rawVer = String(lastCheck?.latestVersion || 'remote').replace(/[^0-9A-Za-z._-]/g, '_');
           const safeVer = `${rawVer && rawVer !== '.' && rawVer !== '..' ? rawVer : 'remote'}-${Date.now()}`;
-          const extractDir = join(releasesDir, safeVer);
+          extractDir = join(releasesDir, safeVer);
           installRoot = await extractSafeTarGz(archivePath, extractDir);
           isRemoteRelease = true;
           rmSync(stageDir, { recursive: true, force: true });
@@ -455,6 +521,9 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch, spawnFn
           saveState({ status: 'staged', archivePath: '', extractDir });
         } catch (err) {
           rmSync(stageDir, { recursive: true, force: true });
+          if (extractDir) {
+            try { rmSync(extractDir, { recursive: true, force: true }); } catch {}
+          }
           return saveState({ status: 'rolled-back', error: err?.message || String(err) });
         }
       }
@@ -479,7 +548,7 @@ export function createUpdater({ paths, settingsStore, fetchImpl = fetch, spawnFn
           windowsHide: true
         });
         child?.unref?.();
-        return saveState({ status: autoRelaunch ? 'relaunching' : 'completed', error: '' });
+        return saveState({ status: nextStatus, error: '' });
       } catch (err) {
         return saveState({ status: 'rolled-back', error: err?.message || String(err) });
       }

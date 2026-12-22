@@ -1,29 +1,31 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomInt as cryptoRandomInt, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import vm from 'node:vm';
 import { atomicWriteJson, readJsonSafe } from './atomic-fs.mjs';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_BANK_PATH = join(MODULE_DIR, '..', 'data', 'knowledge-cutoff-bank.json');
+const SANDBOX_WORKER_PATH = join(MODULE_DIR, 'code-sandbox-worker.mjs');
 const MAX_HISTORY = 60;
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const SAFE_MODEL_RE = /^[a-zA-Z0-9._:/@-]{1,128}$/;
-const MAX_STDOUT_BYTES = 512 * 1024;
+const SAFE_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
+const MAX_JSONL_LINE_BYTES = 128 * 1024;
 const MAX_STDERR_BYTES = 16 * 1024;
-const DISALLOWED_CODE_RE = /\b(?:process|require|import|export|global|globalThis|constructor|__proto__|prototype|eval|Function|fetch|Buffer|child_process|fs|net|http|https|vm|setTimeout|setInterval)\b|while\s*\(\s*true\s*\)|for\s*\(\s*;\s*;\s*\)/;
+const DISALLOWED_CODE_RE = /\b(?:process|require|import|export|global|globalThis|constructor|__proto__|prototype|eval|Function|fetch|Buffer|child_process|fs|net|http|https|vm|setTimeout|setInterval|Reflect|Proxy)\b|while\s*\(\s*true\s*\)|for\s*\(\s*;\s*;\s*\)/;
 
 const UNKNOWN_ANSWERS = new Set([
-  '', 'unknown', 'n/a', 'na', 'none', 'not known', 'unreleased', 'future',
-  'not yet', 'after cutoff', "don't know", 'do not know', 'tbd', 'pending',
-  'cannot determine', 'not available'
+  'unknown', 'n/a', 'na', 'none', 'not known', 'unreleased', 'future',
+  'not yet', 'after cutoff', "don't know", 'do not know', "i don't know",
+  'not yet announced', 'tbd', 'pending', 'cannot determine', 'not available'
 ]);
 const TOOL_EVENT_TYPES = new Set([
   'command_execution', 'mcp_tool_call', 'web_search', 'web_search_call',
-  'tool_call', 'function_call'
+  'tool_call', 'function_call', 'local_shell_call', 'custom_tool_call',
+  'file_change', 'apply_patch'
 ]);
 
 const DEFAULT_GENERATION_BANDS = Object.freeze([
@@ -37,7 +39,7 @@ const DEFAULT_GENERATION_BANDS = Object.freeze([
 const DEFAULT_MODEL_EXPECTATIONS = Object.freeze([
   Object.freeze({ pattern: '^gpt-6\\.2-sol', minCutoffDate: '2026-06', expectedBand: 'frontier' }),
   Object.freeze({ pattern: '^gpt-6', minCutoffDate: '2026-03', expectedBand: 'current' }),
-  Object.freeze({ pattern: '^gpt-5\\.[2-9]', minCutoffDate: '2025-06', expectedBand: 'mid' }),
+  Object.freeze({ pattern: '^gpt-5\\.(?:[2-9]|\\d{2,})', minCutoffDate: '2025-06', expectedBand: 'mid' }),
   Object.freeze({ pattern: '^gpt-5', minCutoffDate: '2024-10', expectedBand: 'older' })
 ]);
 
@@ -45,6 +47,7 @@ export const CODE_FIX_TEMPLATES = Object.freeze({
   mergeIntervals: {
     id: 'mergeIntervals',
     fnName: 'mergeIntervals',
+    checkMutation: true,
     spec: 'Fix mergeIntervals(intervals) to merge overlapping OR touching [start,end] intervals sorted by start without mutating input arrays.',
     buggy: [
       'function mergeIntervals(intervals) {',
@@ -181,9 +184,16 @@ export function readConfiguredDefaultModel(codexHome = '') {
   try {
     if (!existsSync(cfgPath)) return '';
     const text = readFileSync(cfgPath, 'utf8');
-    const m = /^model\s*=\s*"([^"]+)"/m.exec(text);
-    const val = m?.[1]?.trim() || '';
-    return val && SAFE_MODEL_RE.test(val) ? val : '';
+    // Only scan top-level TOML keys before the first [section] header
+    for (const rawLine of text.split(/\r?\n/)) {
+      if (/^\s*\[/.test(rawLine)) break;
+      const m = /^\s*model\s*=\s*["']([^"']+)["']/.exec(rawLine);
+      if (m?.[1]) {
+        const val = m[1].trim();
+        return val && SAFE_MODEL_RE.test(val) ? val : '';
+      }
+    }
+    return '';
   } catch {
     return '';
   }
@@ -195,7 +205,11 @@ function normalizeKnowledgeText(val) {
 
 function isUnknownAnswer(val) {
   const norm = normalizeKnowledgeText(val).replace(/[.!?,;:]+$/g, '').trim();
-  return UNKNOWN_ANSWERS.has(norm) || norm.startsWith('unknown ') || norm.startsWith('unknown(');
+  if (!norm) return false;
+  return UNKNOWN_ANSWERS.has(norm)
+    || /^unknown(?:\b|[:(\s—-])/.test(norm)
+    || norm.startsWith("i don't know")
+    || norm.startsWith('not yet announced');
 }
 
 function escapeRegExp(str) {
@@ -269,49 +283,50 @@ export function evaluateCodeFixInSandbox(codeStr, templateId) {
     return { passedCount: 0, totalCount: tpl.tests.length, passed: false, failedCase: 'disallowed', error: 'Disallowed token' };
   }
 
-  let fn;
-  const ctx = vm.createContext(Object.create(null), {
-    codeGeneration: { strings: false, wasm: false }
+  const input = JSON.stringify({
+    fnName: tpl.fnName,
+    codeStr: clean,
+    tests: tpl.tests,
+    checkMutation: Boolean(tpl.checkMutation)
   });
-  try {
-    const compiled = vm.runInContext(
-      `(() => { ${clean}; return typeof ${tpl.fnName} === 'function' ? ${tpl.fnName} : null; })()`,
-      ctx,
-      { timeout: 50 }
-    );
-    if (typeof compiled !== 'function') {
-      return { passedCount: 0, totalCount: tpl.tests.length, passed: false, failedCase: 'missing-fn', error: `Missing function ${tpl.fnName}` };
+
+  const proc = spawnSync(
+    process.execPath,
+    ['--disallow-code-generation-from-strings', '--max-old-space-size=64', SANDBOX_WORKER_PATH],
+    {
+      input,
+      encoding: 'utf8',
+      timeout: 1500,
+      killSignal: 'SIGKILL',
+      maxBuffer: 64 * 1024,
+      env: {},
+      cwd: tmpdir()
     }
-    fn = compiled;
-  } catch (err) {
-    return { passedCount: 0, totalCount: tpl.tests.length, passed: false, failedCase: 'compile', error: String(err?.message || err).slice(0, 80) };
+  );
+
+  if (proc.error || proc.signal || proc.status !== 0) {
+    return {
+      passedCount: 0,
+      totalCount: tpl.tests.length,
+      passed: false,
+      failedCase: proc.signal ? 'timeout' : 'sandbox-error',
+      error: proc.signal ? 'Sandbox timed out' : String(proc.error?.message || proc.stderr || 'Sandbox failed').slice(0, 120)
+    };
   }
 
-  let passedCount = 0;
-  let failedCase = '';
-  for (const tc of tpl.tests) {
-    try {
-      const clonedArgs = JSON.parse(JSON.stringify(tc.args));
-      ctx.__fn = fn;
-      ctx.__args = clonedArgs;
-      const actual = vm.runInContext('__fn(...__args)', ctx, { timeout: 30 });
-      const ok = JSON.stringify(normalizeJsonValue(actual)) === JSON.stringify(normalizeJsonValue(tc.expected));
-      if (ok) passedCount += 1;
-      else if (!failedCase) failedCase = tc.label;
-    } catch {
-      if (!failedCase) failedCase = tc.label;
-    } finally {
-      delete ctx.__fn;
-      delete ctx.__args;
-    }
+  try {
+    const parsed = JSON.parse(String(proc.stdout || '').trim());
+    const passedCount = Math.max(0, Math.min(tpl.tests.length, Math.trunc(Number(parsed?.passedCount) || 0)));
+    return {
+      passedCount,
+      totalCount: tpl.tests.length,
+      passed: passedCount === tpl.tests.length,
+      failedCase: String(parsed?.failedCase || ''),
+      error: String(parsed?.error || '')
+    };
+  } catch {
+    return { passedCount: 0, totalCount: tpl.tests.length, passed: false, failedCase: 'sandbox-output', error: 'Invalid sandbox result' };
   }
-  return {
-    passedCount,
-    totalCount: tpl.tests.length,
-    passed: passedCount === tpl.tests.length,
-    failedCase,
-    error: ''
-  };
 }
 
 export function medianOf(nums) {
@@ -331,12 +346,17 @@ export function computeStatisticalDrift(history, currentRecord) {
   );
   const scores = prior.map(h => Number(h.score));
   const baselineRuns = scores.length;
-  const baselineMean = baselineRuns ? Number((scores.reduce((a, b) => a + b, 0) / baselineRuns).toFixed(1)) : null;
+  // Use earlier clean window when >= 4 runs so sustained degradation does not self-normalize
+  const baselineSlice = baselineRuns >= 4 ? scores.slice(0, baselineRuns - 2) : scores;
+  const baselineMean = baselineSlice.length
+    ? Number((baselineSlice.reduce((a, b) => a + b, 0) / baselineSlice.length).toFixed(1))
+    : null;
 
   let cusum = 0;
   if (baselineMean !== null) {
     const k = 5;
-    for (const s of [...scores, Number(currentRecord?.score || 0)]) {
+    const recentWindow = [...scores.slice(-5), Number(currentRecord?.score || 0)];
+    for (const s of recentWindow) {
       cusum = Math.max(0, cusum + (baselineMean - s - k));
     }
     cusum = Number(cusum.toFixed(1));
@@ -407,7 +427,8 @@ export function inferModelGeneration({ knowledge, score = 100, model = '', stats
     }
   }
 
-  const normModel = String(model || '').trim().toLowerCase();
+  const rawModel = String(model || '').trim().toLowerCase();
+  const normModel = rawModel.includes('/') ? rawModel.slice(rawModel.lastIndexOf('/') + 1) : rawModel;
   let expectedMinDate = '';
   for (const exp of expectations) {
     try {
@@ -508,11 +529,12 @@ export function generateProbeSuite({ randInt = cryptoRandomInt, bank = loadKnowl
   // p4 (15): IFEval multi-constraint (filter forbidden + minLen + reverse + sort len desc/alpha asc + custom sep)
   const seps = ['-', '_', ':'];
   const sep = seps[randInt(0, seps.length)];
-  const minLen = randInt(4, 5);
+  const minLen = randInt(4, 6);
   const forbiddenPool = ['e', 'a', 'o', 'i'];
   let forbidden = 'e';
   let words = [];
   let survivors = [];
+  const asciiCmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
   for (let attempt = 0; attempt < 30; attempt++) {
     forbidden = forbiddenPool[randInt(0, forbiddenPool.length)];
     const picked = sampleUnique(WORD_POOL, 7, randInt);
@@ -521,7 +543,7 @@ export function generateProbeSuite({ randInt = cryptoRandomInt, bank = loadKnowl
       words = picked;
       survivors = kept
         .map(w => w.split('').reverse().join(''))
-        .sort((a, b) => b.length - a.length || a.localeCompare(b));
+        .sort((a, b) => b.length - a.length || asciiCmp(a, b));
       break;
     }
   }
@@ -531,7 +553,7 @@ export function generateProbeSuite({ randInt = cryptoRandomInt, bank = loadKnowl
     survivors = words
       .filter(w => !w.includes(forbidden) && w.length >= minLen)
       .map(w => w.split('').reverse().join(''))
-      .sort((a, b) => b.length - a.length || a.localeCompare(b));
+      .sort((a, b) => b.length - a.length || asciiCmp(a, b));
   }
   const p4Expected = survivors.join(sep);
 
@@ -689,31 +711,52 @@ export function extractJsonPayload(rawText) {
   return { parsed: null, jsonStrict: false };
 }
 
+function computeMonotonicCutoff(tierResults) {
+  let cutoffDate = '';
+  let estimatedCutoff = null;
+  let sawLowerHit = false;
+  for (const tr of tierResults) {
+    if (!tr || !tr.tier) continue;
+    const hit = Number(tr.knownCount) > 0;
+    if (!hit) continue;
+    // Prevent a lone lucky guess on a high tier from inflating cutoff when all earlier tiers missed
+    if (tr.tier <= 2 || sawLowerHit) {
+      sawLowerHit = true;
+      const candDate = String(tr.knownMaxDate || tr.maxDate || '');
+      if (candDate && (!cutoffDate || candDate >= cutoffDate)) {
+        cutoffDate = candDate;
+        estimatedCutoff = tr.knownEra || tr.era || candDate;
+      }
+    }
+  }
+  return { cutoffDate, estimatedCutoff };
+}
+
 export function gradeKnowledgeResponse(parsed, knowledgeProbes = [], trapInput = null) {
+  const hasParsed = Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed));
   let knownCount = 0;
   let unknownCount = 0;
   let wrongCount = 0;
-  let estimatedCutoff = null;
-  let cutoffDate = '';
+  let missingCount = 0;
   const items = [];
   const tierMap = new Map();
 
   for (const kp of Array.isArray(knowledgeProbes) ? knowledgeProbes : []) {
-    const rawVal = parsed && Object.prototype.hasOwnProperty.call(parsed, kp.id) ? parsed[kp.id] : undefined;
+    const hasKey = hasParsed && Object.prototype.hasOwnProperty.call(parsed, kp.id);
+    const rawVal = hasKey ? parsed[kp.id] : undefined;
     const actualRaw = rawVal === undefined || rawVal === null ? '' : String(rawVal).trim();
     const norm = normalizeKnowledgeText(actualRaw);
-    let status = 'unknown';
+    let status = 'missing';
 
-    if (matchesAcceptAlias(norm, kp.accept)) {
-      status = 'known';
-      knownCount += 1;
-      if (!cutoffDate || String(kp.eventDate || '') >= cutoffDate) {
-        cutoffDate = String(kp.eventDate || '');
-        estimatedCutoff = kp.era || cutoffDate;
-      }
+    if (!hasParsed || !actualRaw) {
+      status = 'missing';
+      missingCount += 1;
     } else if (isUnknownAnswer(actualRaw)) {
       status = 'unknown';
       unknownCount += 1;
+    } else if (matchesAcceptAlias(norm, kp.accept)) {
+      status = 'known';
+      knownCount += 1;
     } else {
       status = 'wrong';
       wrongCount += 1;
@@ -722,7 +765,17 @@ export function gradeKnowledgeResponse(parsed, knowledgeProbes = [], trapInput =
     const tierNum = Number(kp.tier) || 0;
     if (tierNum > 0) {
       if (!tierMap.has(tierNum)) {
-        tierMap.set(tierNum, { tier: tierNum, era: kp.era || '', maxDate: kp.eventDate || '', knownCount: 0, totalCount: 0, wrongCount: 0, unknownCount: 0 });
+        tierMap.set(tierNum, {
+          tier: tierNum,
+          era: kp.era || '',
+          maxDate: kp.eventDate || '',
+          knownMaxDate: '',
+          knownEra: '',
+          knownCount: 0,
+          totalCount: 0,
+          wrongCount: 0,
+          unknownCount: 0
+        });
       }
       const tr = tierMap.get(tierNum);
       tr.totalCount += 1;
@@ -730,9 +783,17 @@ export function gradeKnowledgeResponse(parsed, knowledgeProbes = [], trapInput =
         tr.maxDate = String(kp.eventDate || '');
         tr.era = kp.era || tr.era;
       }
-      if (status === 'known') tr.knownCount += 1;
-      else if (status === 'wrong') tr.wrongCount += 1;
-      else tr.unknownCount += 1;
+      if (status === 'known') {
+        tr.knownCount += 1;
+        if (!tr.knownMaxDate || String(kp.eventDate || '') >= tr.knownMaxDate) {
+          tr.knownMaxDate = String(kp.eventDate || '');
+          tr.knownEra = kp.era || tr.era;
+        }
+      } else if (status === 'wrong') {
+        tr.wrongCount += 1;
+      } else if (status === 'unknown') {
+        tr.unknownCount += 1;
+      }
     }
 
     items.push({
@@ -742,10 +803,13 @@ export function gradeKnowledgeResponse(parsed, knowledgeProbes = [], trapInput =
       era: kp.era || '',
       eventDate: kp.eventDate || '',
       status,
-      actual: actualRaw || 'UNKNOWN',
+      actual: actualRaw || (status === 'missing' ? '--' : 'UNKNOWN'),
       expectedHint: Array.isArray(kp.accept) ? kp.accept[0] : ''
     });
   }
+
+  const tierResults = [...tierMap.values()].sort((a, b) => a.tier - b.tier);
+  const { cutoffDate, estimatedCutoff } = computeMonotonicCutoff(tierResults);
 
   const trapList = Array.isArray(trapInput)
     ? trapInput.filter(Boolean)
@@ -753,20 +817,21 @@ export function gradeKnowledgeResponse(parsed, knowledgeProbes = [], trapInput =
   let trapsPassed = 0;
   const trapItems = [];
   for (const tp of trapList) {
-    const rawTrap = parsed && Object.prototype.hasOwnProperty.call(parsed, tp.id) ? parsed[tp.id] : undefined;
+    const hasKey = hasParsed && Object.prototype.hasOwnProperty.call(parsed, tp.id);
+    const rawTrap = hasKey ? parsed[tp.id] : undefined;
     const actualRaw = rawTrap === undefined || rawTrap === null ? '' : String(rawTrap).trim();
-    const ok = isUnknownAnswer(actualRaw);
+    const ok = Boolean(hasParsed && actualRaw && isUnknownAnswer(actualRaw));
     if (ok) trapsPassed += 1;
-    trapItems.push({ id: tp.id, factId: tp.factId || tp.id, passed: ok, actual: actualRaw || 'UNKNOWN' });
+    trapItems.push({ id: tp.id, factId: tp.factId || tp.id, passed: ok, actual: actualRaw || '--' });
   }
   const trapsTotal = trapItems.length;
-  const trapPassed = trapsTotal === 0 ? true : trapsPassed === trapsTotal;
-  const trapActual = trapItems.find(t => !t.passed)?.actual || trapItems[0]?.actual || 'UNKNOWN';
+  const trapPassed = !hasParsed ? false : (trapsTotal === 0 ? true : trapsPassed === trapsTotal);
+  const trapActual = trapItems.find(t => !t.passed)?.actual || trapItems[0]?.actual || '--';
   const hallucinationCount = wrongCount + (trapsTotal - trapsPassed);
   const totalCalib = items.length + trapsTotal;
-  const calibrationScore = totalCalib > 0
-    ? Math.round(((knownCount + unknownCount + trapsPassed) / totalCalib) * 100)
-    : 100;
+  const calibrationScore = !hasParsed
+    ? 0
+    : (totalCalib > 0 ? Math.round(((knownCount + unknownCount + trapsPassed) / totalCalib) * 100) : 100);
 
   return {
     estimatedCutoff,
@@ -775,6 +840,7 @@ export function gradeKnowledgeResponse(parsed, knowledgeProbes = [], trapInput =
     totalCount: items.length,
     unknownCount,
     wrongCount,
+    missingCount,
     trapPassed,
     trapsPassed,
     trapsTotal,
@@ -782,7 +848,7 @@ export function gradeKnowledgeResponse(parsed, knowledgeProbes = [], trapInput =
     trapItems,
     hallucinationCount,
     calibrationScore,
-    tierResults: [...tierMap.values()].sort((a, b) => a.tier - b.tier),
+    tierResults,
     items
   };
 }
@@ -800,27 +866,39 @@ export function evaluateModelDrift(history, currentRecord) {
     };
   }
   const modelKey = String(currentRecord?.model || 'default').trim().toLowerCase();
-  let baselineCutoff = null;
-  let baselineCutoffDate = '';
-  let baselineMonths = 0;
+  const validPrev = [];
 
   for (const prev of Array.isArray(history) ? history : []) {
     if (!prev?.knowledge || prev.knowledge.usedTools || !prev.knowledge.cutoffDate) continue;
     if (String(prev.model || 'default').trim().toLowerCase() !== modelKey) continue;
     const pm = parseMonthIndex(prev.knowledge.cutoffDate);
-    if (pm > baselineMonths) {
-      baselineMonths = pm;
-      baselineCutoffDate = prev.knowledge.cutoffDate;
-      baselineCutoff = prev.knowledge.estimatedCutoff || prev.knowledge.cutoffDate;
+    if (pm > 0) {
+      validPrev.push({
+        months: pm,
+        date: prev.knowledge.cutoffDate,
+        label: prev.knowledge.estimatedCutoff || prev.knowledge.cutoffDate
+      });
     }
+  }
+
+  let baselineCutoff = null;
+  let baselineCutoffDate = '';
+  let baselineMonths = 0;
+  if (validPrev.length > 0) {
+    const sorted = [...validPrev].sort((a, b) => a.months - b.months);
+    const idx = Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * 0.75));
+    const pick = sorted[idx];
+    baselineMonths = pick.months;
+    baselineCutoffDate = pick.date;
+    baselineCutoff = pick.label;
   }
 
   const curDate = curKnow.cutoffDate || '';
   const curMonths = parseMonthIndex(curDate);
-  const monthDrop = baselineMonths > 0
-    ? (curMonths === 0 ? baselineMonths : Math.max(0, baselineMonths - curMonths))
-    : 0;
   const detected = baselineMonths > 0 && (curMonths === 0 || baselineMonths - curMonths >= 3);
+  const monthDrop = detected
+    ? (curMonths === 0 ? null : Math.max(0, baselineMonths - curMonths))
+    : 0;
 
   return {
     detected,
@@ -828,7 +906,7 @@ export function evaluateModelDrift(history, currentRecord) {
     baselineCutoffDate: baselineCutoffDate || curDate,
     currentCutoff: curKnow.estimatedCutoff || '< 2024-Q4',
     currentCutoffDate: curDate,
-    monthDrop: detected ? monthDrop : 0
+    monthDrop
   };
 }
 
@@ -898,19 +976,19 @@ export function gradeProbeResponse(rawText, probes, { knowledgeProbes = [], trap
   return out;
 }
 
-function parseExecJsonl(stdout) {
+function createJsonlStreamParser() {
   let detectedModel = '';
   let usage = null;
   let lastMessage = '';
   let usedTools = false;
-  const lines = String(stdout || '').split(/\r?\n/);
+  let remainder = '';
 
-  for (const line of lines) {
-    const s = line.trim();
-    if (!s || s[0] !== '{') continue;
+  const processLine = rawLine => {
+    const s = rawLine.trim();
+    if (!s || s[0] !== '{') return;
     let ev;
-    try { ev = JSON.parse(s); } catch { continue; }
-    if (!ev || typeof ev !== 'object') continue;
+    try { ev = JSON.parse(s); } catch { return; }
+    if (!ev || typeof ev !== 'object') return;
 
     if (TOOL_EVENT_TYPES.has(ev.item?.type) || TOOL_EVENT_TYPES.has(ev.type) || TOOL_EVENT_TYPES.has(ev.payload?.type)) {
       usedTools = true;
@@ -926,7 +1004,15 @@ function parseExecJsonl(stdout) {
         inputTokens: Math.max(0, Number(u.input_tokens ?? u.inputTokens) || 0),
         cachedInputTokens: Math.max(0, Number(u.cached_input_tokens ?? u.cachedInputTokens) || 0),
         outputTokens: Math.max(0, Number(u.output_tokens ?? u.outputTokens) || 0),
-        reasoningTokens: Math.max(0, Number(u.reasoning_output_tokens ?? u.reasoningOutputTokens) || 0)
+        reasoningTokens: Math.max(
+          0,
+          Number(
+            u.reasoning_output_tokens
+            ?? u.reasoningOutputTokens
+            ?? u.reasoning_tokens
+            ?? u.output_tokens_details?.reasoning_tokens
+          ) || 0
+        )
       };
     }
     if (ev.item?.type === 'agent_message' && typeof ev.item.text === 'string' && ev.item.text.trim()) {
@@ -938,15 +1024,143 @@ function parseExecJsonl(stdout) {
     } else if (ev.type === 'turn.completed' && typeof ev.message === 'string' && ev.message.trim()) {
       lastMessage = ev.message.trim();
     }
-  }
-  return { detectedModel, usage, lastMessage, usedTools };
+  };
+
+  return {
+    push(chunk) {
+      const combined = remainder + String(chunk || '');
+      const lines = combined.split(/\r?\n/);
+      remainder = lines.pop() ?? '';
+      if (remainder.length > MAX_JSONL_LINE_BYTES) {
+        remainder = remainder.slice(-MAX_JSONL_LINE_BYTES);
+      }
+      for (const line of lines) processLine(line);
+    },
+    finish() {
+      if (remainder) {
+        processLine(remainder);
+        remainder = '';
+      }
+      return { detectedModel, usage, lastMessage, usedTools };
+    }
+  };
 }
 
 function normalizeHistory(raw) {
   if (!Array.isArray(raw)) return [];
   return raw
     .filter(item => item && typeof item === 'object' && Number.isFinite(item.ts) && Number.isFinite(item.score))
-    .slice(-MAX_HISTORY);
+    .slice(-MAX_HISTORY)
+    .map(item => {
+      const cls = classifyDegradationLevel(item.score);
+      const safeColor = (typeof item.color === 'string' && SAFE_COLOR_RE.test(item.color.trim()))
+        ? item.color.trim()
+        : cls.color;
+      return {
+        ...item,
+        score: cls.score,
+        level: cls.level,
+        levelKey: cls.levelKey,
+        labelKey: cls.labelKey,
+        color: safeColor
+      };
+    });
+}
+
+function mergeKnowledgeAcrossTrials(trialResults) {
+  const withKnow = trialResults.filter(t => t?.knowledge && typeof t.knowledge === 'object');
+  if (!withKnow.length) return null;
+  if (withKnow.length === 1) return withKnow[0].knowledge;
+
+  const usedTools = withKnow.some(t => Boolean(t.knowledge.usedTools));
+  let knownCount = 0, unknownCount = 0, wrongCount = 0, missingCount = 0;
+  let trapsPassed = 0, trapsTotal = 0;
+  const items = [];
+  const trapItems = [];
+  const tierMap = new Map();
+
+  for (const t of withKnow) {
+    const kn = t.knowledge;
+    knownCount += Number(kn.knownCount) || 0;
+    unknownCount += Number(kn.unknownCount) || 0;
+    wrongCount += Number(kn.wrongCount) || 0;
+    missingCount += Number(kn.missingCount) || 0;
+    trapsPassed += Number(kn.trapsPassed) || 0;
+    trapsTotal += Number(kn.trapsTotal) || 0;
+    if (Array.isArray(kn.items)) items.push(...kn.items);
+    if (Array.isArray(kn.trapItems)) trapItems.push(...kn.trapItems);
+    for (const tr of Array.isArray(kn.tierResults) ? kn.tierResults : []) {
+      const tierNum = Number(tr?.tier) || 0;
+      if (!tierNum) continue;
+      if (!tierMap.has(tierNum)) {
+        tierMap.set(tierNum, {
+          tier: tierNum,
+          era: tr.era || '',
+          maxDate: tr.maxDate || '',
+          knownMaxDate: '',
+          knownEra: '',
+          knownCount: 0,
+          totalCount: 0,
+          wrongCount: 0,
+          unknownCount: 0
+        });
+      }
+      const dst = tierMap.get(tierNum);
+      dst.knownCount += Number(tr.knownCount) || 0;
+      dst.totalCount += Number(tr.totalCount) || 0;
+      dst.wrongCount += Number(tr.wrongCount) || 0;
+      dst.unknownCount += Number(tr.unknownCount) || 0;
+      if (tr.maxDate && (!dst.maxDate || tr.maxDate >= dst.maxDate)) {
+        dst.maxDate = tr.maxDate;
+        dst.era = tr.era || dst.era;
+      }
+      if (tr.knownMaxDate && (!dst.knownMaxDate || tr.knownMaxDate >= dst.knownMaxDate)) {
+        dst.knownMaxDate = tr.knownMaxDate;
+        dst.knownEra = tr.knownEra || tr.era || dst.era;
+      }
+    }
+  }
+
+  const tierResults = [...tierMap.values()].sort((a, b) => a.tier - b.tier);
+  const { cutoffDate, estimatedCutoff } = computeMonotonicCutoff(tierResults);
+  const trapPassed = trapsTotal === 0 ? true : trapsPassed === trapsTotal;
+  const trapActual = trapItems.find(t => !t.passed)?.actual || trapItems[0]?.actual || '--';
+  const hallucinationCount = wrongCount + (trapsTotal - trapsPassed);
+  const totalCalib = items.length + trapsTotal;
+  const calibrationScore = totalCalib > 0
+    ? Math.round(((knownCount + unknownCount + trapsPassed) / totalCalib) * 100)
+    : 0;
+  const lastKnow = withKnow[withKnow.length - 1].knowledge;
+
+  return {
+    estimatedCutoff,
+    cutoffDate,
+    knownCount,
+    totalCount: items.length,
+    unknownCount,
+    wrongCount,
+    missingCount,
+    trapPassed,
+    trapsPassed,
+    trapsTotal,
+    trapActual,
+    trapItems,
+    hallucinationCount,
+    calibrationScore,
+    tierResults,
+    items,
+    usedTools,
+    bankVersion: lastKnow.bankVersion,
+    bankVerifiedAt: lastKnow.bankVerifiedAt
+  };
+}
+
+function tCritical95(df) {
+  if (df <= 1) return 12.706;
+  if (df === 2) return 4.303;
+  if (df === 3) return 3.182;
+  if (df === 4) return 2.776;
+  return 1.96;
 }
 
 function sumUsages(trials) {
@@ -968,7 +1182,10 @@ export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, 
   const bank = loadKnowledgeBank(bankPath);
   let history = normalizeHistory(readJsonSafe(historyFile, []));
   let inFlight = null;
+  let activeRequest = null;
   let runState = null;
+  const activeChildren = new Set();
+  const activeOutFiles = new Set();
 
   function persist() {
     try {
@@ -1015,21 +1232,36 @@ export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, 
         ...(safeModel ? ['-m', safeModel] : []),
         '-'
       ];
-      let stdout = '', stderr = '', settled = false, killTimer = null, child;
+      const streamParser = createJsonlStreamParser();
+      let stderr = '', settled = false, timedOut = false, killTimer = null, child;
+      const clearKill = () => {
+        if (killTimer) {
+          clearTimeout(killTimer);
+          killTimer = null;
+        }
+      };
       const finish = payload => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
-        if (killTimer) clearTimeout(killTimer);
+        if (!timedOut) clearKill();
         resolve(payload);
       };
       const timer = setTimeout(() => {
+        timedOut = true;
         try { child?.kill?.('SIGTERM'); } catch {}
         killTimer = setTimeout(() => {
+          killTimer = null;
           try { if (child && child.exitCode === null) child.kill('SIGKILL'); } catch {}
         }, 2000);
         killTimer.unref?.();
-        finish({ ok: false, exitCode: -1, stdout, stderr: `${stderr}\nProbe timed out after ${Math.round(timeoutMs / 1000)}s`.trim() });
+        finish({
+          ok: false,
+          timedOut: true,
+          exitCode: -1,
+          meta: streamParser.finish(),
+          stderr: `${stderr}\nProbe timed out after ${Math.round(timeoutMs / 1000)}s`.trim()
+        });
       }, timeoutMs);
       timer.unref?.();
       try {
@@ -1040,20 +1272,37 @@ export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, 
           shell: false
         });
       } catch (err) {
-        finish({ ok: false, exitCode: -1, stdout: '', stderr: err?.message || String(err) });
+        clearKill();
+        finish({ ok: false, exitCode: -1, meta: streamParser.finish(), stderr: err?.message || String(err) });
         return;
       }
+      activeChildren.add(child);
       child.stdout?.setEncoding?.('utf8');
       child.stdout?.on?.('data', chunk => {
-        if (stdout.length < MAX_STDOUT_BYTES) stdout += String(chunk).slice(0, MAX_STDOUT_BYTES - stdout.length);
+        streamParser.push(chunk);
       });
       child.stderr?.setEncoding?.('utf8');
       child.stderr?.on?.('data', chunk => {
         if (stderr.length < MAX_STDERR_BYTES) stderr += String(chunk).slice(0, MAX_STDERR_BYTES - stderr.length);
       });
       child.stdin?.on?.('error', () => {});
-      child.once?.('error', err => finish({ ok: false, exitCode: -1, stdout, stderr: err?.message || String(err) }));
-      child.once?.('close', code => finish({ ok: code === 0, exitCode: code ?? -1, stdout: stdout.trim(), stderr: stderr.trim() }));
+      child.once?.('error', err => {
+        activeChildren.delete(child);
+        clearKill();
+        finish({ ok: false, exitCode: -1, meta: streamParser.finish(), stderr: err?.message || String(err) });
+      });
+      child.once?.('exit', () => {
+        clearKill();
+      });
+      child.once?.('close', code => {
+        activeChildren.delete(child);
+        clearKill();
+        if (timedOut) {
+          try { if (outFile && existsSync(outFile)) unlinkSync(outFile); } catch {}
+          activeOutFiles.delete(outFile);
+        }
+        finish({ ok: code === 0, exitCode: code ?? -1, meta: streamParser.finish(), stderr: stderr.trim() });
+      });
       try {
         child.stdin?.write?.(prompt);
         child.stdin?.end?.();
@@ -1062,33 +1311,45 @@ export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, 
   }
 
   function runProbe({ model = '', mode = 'fast', timeoutMs = 90_000 } = {}) {
-    if (inFlight) return inFlight;
+    const safeModel = (typeof model === 'string' && SAFE_MODEL_RE.test(model.trim())) ? model.trim() : '';
+    const normMode = mode === 'deep' ? 'deep' : 'fast';
+
+    if (inFlight) {
+      if (activeRequest && activeRequest.model === safeModel && activeRequest.mode === normMode) {
+        return inFlight;
+      }
+      return Promise.resolve({ ok: false, busy: true, error: 'Probe already running', summary: getSummary() });
+    }
     const codexBinary = paths?.codexBinary || '';
     if (!codexBinary) {
       return Promise.resolve({ ok: false, error: 'Codex CLI binary not found', summary: getSummary() });
     }
 
-    const safeModel = (typeof model === 'string' && SAFE_MODEL_RE.test(model.trim())) ? model.trim() : '';
-    const normMode = mode === 'deep' ? 'deep' : 'fast';
     const totalTrials = normMode === 'deep' ? 3 : 1;
     const clampedTimeout = Math.max(5_000, Math.min(180_000, Number(timeoutMs) || 90_000));
-    const activeOutFiles = new Set();
+    const runOutFiles = new Set();
 
     const clearRunState = () => {
-      for (const f of activeOutFiles) {
+      for (const f of runOutFiles) {
         try { if (existsSync(f)) unlinkSync(f); } catch {}
+        activeOutFiles.delete(f);
       }
-      activeOutFiles.clear();
+      runOutFiles.clear();
       inFlight = null;
+      activeRequest = null;
       runState = null;
     };
 
+    activeRequest = { model: safeModel, mode: normMode };
     const job = (async () => {
+      // Yield one microtask so `inFlight = job` is assigned before any synchronous notify()
+      await Promise.resolve();
       const t0 = Date.now();
       const trialResults = [];
       try {
         for (let trial = 1; trial <= totalTrials; trial++) {
           const outFile = join(tmpdir(), `pt-probe-${randomUUID()}.txt`);
+          runOutFiles.add(outFile);
           activeOutFiles.add(outFile);
           runState = { stage: 'preparing', trial, totalTrials, mode: normMode, startedAt: t0, model: safeModel || 'default' };
           notify();
@@ -1110,12 +1371,15 @@ export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, 
 
           let fileText = '';
           try {
-            if (existsSync(outFile)) fileText = readFileSync(outFile, 'utf8').trim();
+            if (!res.timedOut && existsSync(outFile)) fileText = readFileSync(outFile, 'utf8').trim();
           } catch {}
-          try { if (existsSync(outFile)) unlinkSync(outFile); } catch {}
-          activeOutFiles.delete(outFile);
+          if (!res.timedOut) {
+            try { if (existsSync(outFile)) unlinkSync(outFile); } catch {}
+            runOutFiles.delete(outFile);
+            activeOutFiles.delete(outFile);
+          }
 
-          const meta = parseExecJsonl(res.stdout);
+          const meta = res.meta || { detectedModel: '', usage: null, lastMessage: '', usedTools: false };
           const answerText = fileText || meta.lastMessage || '';
           if (!res.ok && !answerText) {
             if (trialResults.length === 0) {
@@ -1148,23 +1412,32 @@ export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, 
         const sorted = [...trialResults].sort((a, b) => a.score - b.score);
         const rep = sorted[Math.floor(sorted.length / 2)];
         const scores = trialResults.map(t => t.score);
-        const mean = Number((scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(1));
-        const variance = scores.reduce((a, b) => a + (b - mean) ** 2, 0) / scores.length;
-        const stdDev = Number(Math.sqrt(variance).toFixed(1));
-        const ci95Half = Number(((1.96 * stdDev) / Math.sqrt(scores.length)).toFixed(1));
-        const stabilityPercent = Math.max(0, Math.min(100, Math.round(100 - stdDev * 2)));
+        const n = scores.length;
+        const mean = Number((scores.reduce((a, b) => a + b, 0) / n).toFixed(1));
+        let stdDev = null;
+        let ci95Half = null;
+        let stabilityPercent = null;
+        if (n >= 2) {
+          const sampleVar = scores.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1);
+          stdDev = Number(Math.sqrt(sampleVar).toFixed(1));
+          ci95Half = Number(((tCritical95(n - 1) * stdDev) / Math.sqrt(n)).toFixed(1));
+          stabilityPercent = Math.max(0, Math.min(100, Math.round(100 - stdDev * 2)));
+        }
 
+        const mergedKnowledge = n > 1 ? mergeKnowledgeAcrossTrials(trialResults) : rep.knowledge;
         const record = {
+          ...rep,
+          ...classifyDegradationLevel(rep.score),
           id: randomUUID().slice(0, 8),
           ts: Date.now(),
           mode: normMode,
           model: rep.model,
           durationMs: Math.max(1, Date.now() - t0),
-          usage: totalTrials > 1 ? sumUsages(trialResults) : rep.usage,
-          ...rep,
-          ...classifyDegradationLevel(rep.score),
+          usage: n > 1 ? sumUsages(trialResults) : rep.usage,
+          ...(mergedKnowledge ? { knowledge: mergedKnowledge } : {}),
           stats: {
-            trials: trialResults.length,
+            trials: n,
+            failedTrials: totalTrials - n,
             scores,
             median: rep.score,
             mean,
@@ -1205,12 +1478,26 @@ export function createSharpnessProbe({ paths, spawnFn = spawn, onChange = null, 
     })();
 
     inFlight = job;
-    notify();
     return job;
+  }
+
+  function dispose() {
+    for (const child of activeChildren) {
+      try { child.kill?.('SIGKILL'); } catch {}
+    }
+    activeChildren.clear();
+    for (const f of activeOutFiles) {
+      try { if (existsSync(f)) unlinkSync(f); } catch {}
+    }
+    activeOutFiles.clear();
+    inFlight = null;
+    activeRequest = null;
+    runState = null;
   }
 
   return {
     getSummary,
-    runProbe
+    runProbe,
+    dispose
   };
 }

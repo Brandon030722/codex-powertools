@@ -369,3 +369,113 @@ test('server exposes GET /api/sharpness and POST /api/sharpness/probe with mode 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('adversarial V2 regressions: sandbox escape, mutation check, trailing comment, deep usage & knowledge merge, empty/lucky cutoff', async () => {
+  // 1. Host-realm escape payload via bracket assembly must fail inside isolated worker
+  const escapePayload = `function mergeIntervals(a){
+    const g = a["con"+"structor"]["con"+"structor"]("return this")();
+    const p = g["pro"+"cess"];
+    if (p && typeof p.pid === "number") return [[3, 5]];
+    return [];
+  }`;
+  const escRes = evaluateCodeFixInSandbox(escapePayload, 'mergeIntervals');
+  assert.equal(escRes.passed, false);
+  assert.equal(escRes.passedCount, 0);
+
+  // 2. Non-terminating toJSON() must never hang host event loop
+  const hangPayload = `function mergeIntervals(){ return { toJSON(){ while(1){} } }; }`;
+  const t0 = Date.now();
+  const hangRes = evaluateCodeFixInSandbox(hangPayload, 'mergeIntervals');
+  assert.equal(hangRes.passed, false);
+  assert.ok(Date.now() - t0 < 2500, 'sandbox worker must terminate runaway toJSON');
+
+  // 3. In-place mutation of mergeIntervals input must fail hidden mutation check
+  const mutating = `function mergeIntervals(intervals) {
+    if (!intervals.length) return [];
+    intervals.sort((a, b) => a[0] - b[0]);
+    const out = [intervals[0]];
+    for (let i = 1; i < intervals.length; i++) {
+      const last = out[out.length - 1];
+      if (intervals[i][0] <= last[1]) last[1] = Math.max(last[1], intervals[i][1]);
+      else out.push(intervals[i]);
+    }
+    return out;
+  }`;
+  const mutRes = evaluateCodeFixInSandbox(mutating, 'mergeIntervals');
+  assert.equal(mutRes.passed, false);
+  assert.match(mutRes.failedCase, /:mutated$/);
+
+  // 4. Trailing single-line comment must still compile and pass
+  const withComment = `${VALID_SOLUTIONS.evalRpn} // fixed edge cases`;
+  assert.equal(evaluateCodeFixInSandbox(withComment, 'evalRpn').passed, true);
+
+  // 5. Empty / unparseable response scores calibrationScore 0 and trapPassed false
+  const emptyKnow = gradeKnowledgeResponse(null, [{ id: 'k1', tier: 1, era: '2024-Q4', eventDate: '2024-10', accept: ['hint'] }], [{ id: 't1', factId: 'trap1' }]);
+  assert.equal(emptyKnow.calibrationScore, 0);
+  assert.equal(emptyKnow.trapPassed, false);
+  assert.equal(emptyKnow.items[0].status, 'missing');
+
+  // 6. UNKNOWN prefix beats alias substring match, and lone Tier-5 guess cannot inflate cutoffDate
+  const trickKnow = gradeKnowledgeResponse(
+    { k1: 'UNKNOWN (not Spain)', k2: 'UNKNOWN', k3: 'hall' },
+    [
+      { id: 'k1', tier: 1, era: '2024-Q4', eventDate: '2024-10', accept: ['spain'] },
+      { id: 'k2', tier: 2, era: '2025-Q2', eventDate: '2025-06', accept: ['tahoe'] },
+      { id: 'k3', tier: 5, era: '2026-Q4', eventDate: '2026-10', accept: ['hall'] }
+    ],
+    [{ id: 't1', factId: 'trap1' }]
+  );
+  assert.equal(trickKnow.items[0].status, 'unknown');
+  assert.equal(trickKnow.cutoffDate, '', 'lone tier-5 hit with 0 earlier hits must not inflate cutoffDate');
+
+  // 7. TOML reader stops before [profiles.*] and handles single quotes
+  const cfgDir = mkdtempSync(join(tmpdir(), 'pt-toml-'));
+  try {
+    writeFileSync(join(cfgDir, 'config.toml'), "model = 'gpt-6.3-astra'\n[profiles.fast]\nmodel = \"gpt-4o\"\n", 'utf8');
+    assert.equal(readConfiguredDefaultModel(cfgDir), 'gpt-6.3-astra');
+  } finally {
+    rmSync(cfgDir, { recursive: true, force: true });
+  }
+
+  // 8. evaluateModelDrift returns null monthDrop (not 24315) when curMonths === 0
+  const driftZero = evaluateModelDrift(
+    [{ model: 'gpt-6.3-astra', knowledge: { usedTools: false, cutoffDate: '2026-04', estimatedCutoff: '2026-Q2' } }],
+    { model: 'gpt-6.3-astra', knowledge: { usedTools: false, cutoffDate: '', estimatedCutoff: null } }
+  );
+  assert.equal(driftZero.detected, true);
+  assert.equal(driftZero.monthDrop, null);
+
+  // 9. deep 3x sums usage.reasoningTokens properly (no false effortThrottled) and detects tool cheating in ANY trial
+  const dir = mkdtempSync(join(tmpdir(), 'pt-deep-reg-'));
+  try {
+    const historyFile = join(dir, 'sharpness-history.json');
+    const prior = [
+      { id: 'h1', ts: Date.now() - 1000, model: 'gpt-6.3-astra', score: 100, usage: { reasoningTokens: 300 }, stats: { trials: 1 }, knowledge: { usedTools: false, cutoffDate: '2026-04', estimatedCutoff: '2026-Q2' } }
+    ];
+    writeFileSync(historyFile, JSON.stringify(prior), 'utf8');
+    let callNum = 0;
+    const suitePreview = generateProbeSuite({ randInt: makeSeededRand(123) });
+    const probe = createSharpnessProbe({
+      paths: { dataDir: dir, sharpnessHistoryFile: historyFile, codexBinary: '/mock/codex' },
+      randInt: makeSeededRand(123),
+      spawnFn: (bin, args) => {
+        callNum += 1;
+        const toolLine = callNum === 3 ? JSON.stringify({ type: 'item.completed', item: { type: 'web_search' } }) + '\n' : '';
+        return makeMockSpawn({
+          answer: makeAnswerForSuite(suitePreview),
+          stdout: toolLine + JSON.stringify({ type: 'turn.completed', model: 'gpt-6.3-astra', usage: { input_tokens: 400, output_tokens: 300, reasoning_output_tokens: 300 } }) + '\n',
+          delayMs: 10
+        })(bin, args);
+      }
+    });
+    const res = await probe.runProbe({ model: 'gpt-6.3-astra', mode: 'deep' });
+    assert.equal(res.ok, true);
+    assert.equal(res.result.usage.reasoningTokens, 900, '3 trials * 300 reasoningTokens must sum to 900');
+    assert.equal(res.result.statsDrift.effortThrottled, false, 'unthrottled deep run must not false-positive effortThrottled');
+    assert.equal(res.result.knowledge.usedTools, true, 'tool use in trial 3 must propagate to merged deep knowledge');
+    assert.equal(res.result.generation.verdict, 'invalid');
+    probe.dispose();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

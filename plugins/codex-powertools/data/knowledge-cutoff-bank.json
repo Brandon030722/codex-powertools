@@ -37,7 +37,7 @@
   "modelExpectations": [
     { "pattern": "^gpt-6\\.2-sol", "minCutoffDate": "2026-06", "expectedBand": "frontier" },
     { "pattern": "^gpt-6", "minCutoffDate": "2026-03", "expectedBand": "current" },
-    { "pattern": "^gpt-5\\.[2-9]", "minCutoffDate": "2025-06", "expectedBand": "mid" },
+    { "pattern": "^gpt-5\\.(?:[2-9]|\\d{2,})", "minCutoffDate": "2025-06", "expectedBand": "mid" },
     { "pattern": "^gpt-5", "minCutoffDate": "2024-10", "expectedBand": "older" }
   ],
   "tiers": [

@@ -117,7 +117,22 @@ async function main() {
     addRes = runCodex(paths.codexBinary, ['plugin', 'add', 'codex-powertools@codex-powertools', '--json']);
   }
   if (!addRes.ok) {
-    console.error('  Failed to install plugin:', addRes.stderr || addRes.stdout);
+    const errText = String(addRes.stderr || addRes.stdout || 'codex plugin add failed').slice(0, 240);
+    console.error('  Failed to install plugin:', errText);
+    const statePath = join(paths.dataDir, 'update-state.json');
+    try {
+      atomicWriteJson(statePath, {
+        status: 'failed',
+        currentVersion: ver,
+        error: errText,
+        updatedAt: Date.now()
+      }, { mode: 0o600 });
+    } catch {}
+    // Attempt to restore previous daemon so user is not left without a running service
+    try {
+      const prevDaemon = join(SCRIPT_DIR, 'daemon.mjs');
+      await restartDaemon(prevDaemon, { launchAgentActive: Boolean(withAutostart && process.platform === 'darwin') });
+    } catch {}
     process.exit(1);
   }
   console.log('  OK:', addRes.stdout || 'installed');
@@ -156,8 +171,20 @@ async function main() {
   console.log('[4/4] Starting Codex Powertools background daemon ...');
   const daemonInfo = await restartDaemon(daemonScriptPath, { launchAgentActive });
 
-  if (relaunchCodex) {
-    const statePath = join(paths.dataDir, 'update-state.json');
+  const statePath = join(paths.dataDir, 'update-state.json');
+  if (relaunchCodex && process.platform === 'darwin') {
+    const settings = createSettingsStore(paths.settingsFile).get();
+    console.log('  Relaunching Codex Desktop with CDP ...');
+    const rel = await relaunchCodexWithCdp({ settings });
+    console.log('  Relaunch result:', rel.ok ? 'OK' : (rel.reason || 'failed'));
+    atomicWriteJson(statePath, {
+      status: rel.ok ? 'completed' : 'failed',
+      currentVersion: ver,
+      lastCheck: null,
+      error: rel.ok ? '' : String(rel.reason || 'relaunch failed'),
+      updatedAt: Date.now()
+    }, { mode: 0o600 });
+  } else {
     atomicWriteJson(statePath, {
       status: 'completed',
       currentVersion: ver,
@@ -165,12 +192,6 @@ async function main() {
       error: '',
       updatedAt: Date.now()
     }, { mode: 0o600 });
-    if (process.platform === 'darwin') {
-      const settings = createSettingsStore(paths.settingsFile).get();
-      console.log('  Relaunching Codex Desktop with CDP ...');
-      const rel = await relaunchCodexWithCdp({ settings });
-      console.log('  Relaunch result:', rel.ok ? 'OK' : (rel.reason || 'failed'));
-    }
   }
 
   console.log('');

@@ -181,7 +181,8 @@ const KNOWN_API_ROUTES = new Set([
   '/api/ai/test', '/api/ai/models', '/api/ai/enhance', '/api/ai/translate', '/api/external-worker',
   '/api/perf', '/api/insights/wrapped', '/api/insights/cache-doctor', '/api/insights/tools',
   '/api/insights/forecast', '/api/insights/worklog', '/api/insights/what-if', '/api/insights/security',
-  '/api/worktrees', '/api/prompts', '/api/notify/test'
+  '/api/worktrees', '/api/prompts', '/api/notify/test',
+  '/api/sharpness', '/api/sharpness/probe'
 ]);
 
 function routeMetricTag(pathname) {
@@ -499,17 +500,17 @@ export async function startPowertoolsServer({
         return;
       }
       if (req.method === 'GET' && pathname === '/api/update/status') {
-        sendJson(res, 200, updater.getUpdateStatus(version));
+        sendJson(res, 200, updater?.getUpdateStatus?.(version) || { status: 'idle', currentVersion: version });
         return;
       }
       if (req.method === 'POST' && pathname === '/api/update/check') {
         const body = await readJsonBody(req);
-        sendJson(res, 200, await updater.checkForUpdates(body));
+        sendJson(res, 200, await updater.checkForUpdates({ channel: body?.channel }));
         return;
       }
       if (req.method === 'POST' && pathname === '/api/update/apply') {
         const body = await readJsonBody(req);
-        sendJson(res, 200, await updater.applyUpdate(body));
+        sendJson(res, 200, await updater.applyUpdate({ autoRelaunch: Boolean(body?.autoRelaunch) }));
         return;
       }
       if (req.method === 'GET' && pathname === '/api/mac-launcher') {
@@ -527,7 +528,7 @@ export async function startPowertoolsServer({
       if (req.method === 'POST' && pathname === '/api/launch-agent/toggle') {
         const cur = inspectLaunchAgent();
         const next = cur.installed
-          ? removeLaunchAgent()
+          ? removeLaunchAgent({ deferred: true })
           : installLaunchAgent({ nodeBin: process.execPath, daemonScript: daemonScriptPath, dataDir: paths.dataDir });
         sendJson(res, 200, { ok: true, ...next });
         return;

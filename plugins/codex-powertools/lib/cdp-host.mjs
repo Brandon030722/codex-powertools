@@ -443,8 +443,9 @@ export function createCdpHost({
           ...ov,
           quota: quotaData.quota,
           quotaHistory: quotaData.history || [],
+          sharpness: sharpnessProbe?.getSummary?.() || null,
           fxRates: fxStore?.getRates?.() || { USD: 1 },
-          settings
+          settings: sanitizeSettingsForClient(settings)
         };
       }
       case 'refreshQuota':
@@ -567,16 +568,26 @@ export function createCdpHost({
       // Proxy
       case 'detectProxies':
         return { proxies: await detectLocalProxies() };
-      case 'testProxy':
-        return await testProxyConnectivity(params.proxyUrl || '');
+      case 'testProxy': {
+        let proxyUrl = typeof params.proxyUrl === 'string' ? params.proxyUrl : '';
+        if (proxyUrl.includes('***')) {
+          const saved = settingsStore.get().proxyUrl || '';
+          try {
+            const p1 = new URL(proxyUrl);
+            const p2 = new URL(saved);
+            if (p1.hostname === p2.hostname && p1.port === p2.port) proxyUrl = saved;
+          } catch {}
+        }
+        return await testProxyConnectivity(proxyUrl);
+      }
       // Lifecycle & Updates
       case 'checkUpdate': {
-        const res = await updater.checkForUpdates(params);
+        const res = await updater.checkForUpdates({ channel: params?.channel });
         void pushAll();
         return res;
       }
       case 'applyUpdate': {
-        const res = await updater.applyUpdate(params);
+        const res = await updater.applyUpdate({ autoRelaunch: Boolean(params?.autoRelaunch) });
         void pushAll();
         return res;
       }
@@ -624,8 +635,14 @@ export function createCdpHost({
         return res;
       }
       // Beta AI
-      case 'testAiProvider':
-        return await testAiProvider(params);
+      case 'testAiProvider': {
+        let prov = params && typeof params === 'object' ? { ...params } : {};
+        if (!prov.apiKey && prov.id) {
+          const stored = (settingsStore.get().externalProviders || []).find(p => p && p.id === prov.id);
+          if (stored?.apiKey) prov.apiKey = stored.apiKey;
+        }
+        return await testAiProvider(prov);
+      }
       case 'listAiModels':
         return await listAiModels(params);
       case 'enhancePrompt':
