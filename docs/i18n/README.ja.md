@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.4.4-6D5EF8" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.4.5-6D5EF8" />
   <a href="../../LICENSE"><img alt="License MITNC-1.0" src="https://img.shields.io/badge/license-MITNC--1.0-14B8A6" /></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%3E%3D22-3B82F6" />
   <img alt="Privacy" src="https://img.shields.io/badge/privacy-local--first-22C55E" />

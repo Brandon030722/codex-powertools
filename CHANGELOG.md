@@ -2,6 +2,25 @@
 
 All notable changes to **Codex Powertools** are documented in this file.
 
+## [0.4.5] - 2026-12-22
+
+### Added
+- **V2 Scientific Sharpness Probe Suite (~680 input tokens)**:
+  - Upgraded to a stratified 6-check reasoning and execution suite (100 pts): GSM-NoOp distractor logic (`p1`, 12), JS closure trace (`p2`, 18), 6-step bitwise state machine (`p3`, 15), IFEval multi-constraint formatting (`p4`, 15), 14-line log override needle (`p5`, 15), and live code bug-fix (`p6`, 25) executed in a zero-privilege `node:vm` sandbox against 8 hidden edge-case tests (`mergeIntervals`, `isBalanced`, `evalRpn`).
+  - Expanded `data/knowledge-cutoff-bank.json` to `2026.12.22.v2` with 22 web-verified facts across 5 generational tiers (dual-anchor cross-check on Tiers 2–3 separating `GPT-5.2–5.4` from `GPT-6.0–6.3 Astra`) and 5 future anti-hallucination traps (2 sampled per run) with SimpleQA calibration scoring.
+  - Added model generation inference (`matched`, `effort-throttled`, `routed-weak`, `routed-legacy`, `invalid`), same-model CUSUM score drift and `reasoningTokens` effort-throttling detection, plus Fast (`1×`) vs Deep (`3×` median, `±95% CI`, stability %) probe modes.
+- **3-State Live Sharpness Card**:
+  - Redesigned Overview and Web sharpness cards with pre-audit, live 3-stage progress bar + elapsed timer, and post-audit 2-column layout, 5-tier cutoff timeline legend, expandable details tables, and recent audit comparison.
+
+### Fixed
+- Cleared `inFlight`/`runState` before returning summary in `runProbe()`, eliminating the stuck "Grading & drift check" UI state.
+- Added sharpness-signature push refresh in `desktop-ui.js` so live probe progress updates open Overview workspaces immediately.
+- Fixed `#pt-sharp-run` click handler `ReferenceError: sharpMode is not defined` in `desktop-panels.js`.
+
+### Localization & Testing
+- Expanded `lib/i18n-data.mjs` to **706 keys** across all 8 locales with 100% key and `{placeholder}` parity.
+- All **75/75** unit, security, and regression tests pass.
+
 ## [0.4.4] - 2026-12-22
 
 ### Added
