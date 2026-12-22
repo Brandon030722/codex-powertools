@@ -2,6 +2,34 @@
 
 All notable changes to **Codex Powertools** are documented in this file.
 
+## [0.4.6] - 2026-12-22
+
+### Security
+- **Isolated Code-Fix Sandbox Worker**: Moved `p6` code execution out of the main daemon V8 isolate into a disposable child worker (`lib/code-sandbox-worker.mjs`) with `--disallow-code-generation-from-strings`, `--max-old-space-size=64`, primitive JSON-string IPC, and hard `SIGKILL` timeout — closing host-realm escape, untimed `toJSON()` event-loop freeze, and daemon OOM vectors.
+- **Updater Supply-Chain & SSRF Hardening**:
+  - Stripped untrusted client-supplied `downloadUrl`, `expectedSha256`, and `manifestUrlOverride` fields on `/api/update/*` and CDP RPC handlers.
+  - Restricted remote download URLs to trusted GitHub Release or configured manifest origins; hardened `isSafeHttpsUpdateUrl` against IPv6/mapped-IPv4/trailing-dot/CGNAT/userinfo bypasses; enforced bounded metadata/checksum reads; switched `tar -tvzf` check to strict `^[-d]` allowlist with `--no-same-permissions` and 5,000-entry cap.
+- **Credential Hygiene & XSS Sanitization**:
+  - Fixed `cdp-host.mjs` `getOverview` returning raw `settings` instead of `sanitizeSettingsForClient(settings)` (and added missing `sharpness`).
+  - Added strict hex-color and numeric sanitization plus HTML attribute escaping across Desktop Composer, Popover, Right Drawer, Overview, Diagnostics, and Web Dashboard (heatmap, context DNA, sharpness cards, cache names).
+
+### Fixed
+- **Deep 3× Mode Accuracy & Timeout Cleanup**:
+  - Fixed `...rep` overwriting summed `usage` across trials (eliminating false-positive `effort-throttled` verdicts in Deep 3× mode).
+  - Merged `knowledge`, `tierResults`, `trapItems`, and `usedTools` across all completed Deep trials, switched variance/CI to sample variance + Student-t 95% critical values, and fixed `execCodexProbe` clearing its own `SIGKILL` timeout timer.
+  - Fixed `gradeKnowledgeResponse` empty-output calibration, `UNKNOWN` prefix priority over alias matching, monotonic cutoff scoring (preventing lone Tier-5 guesses from inflating cutoff), TOML section parsing, P75 drift baseline, and `monthDrop: null` when current cutoff is empty.
+- **Daemon, Installer & Server Reliability**:
+  - Shortened periodic background update check interval from **4h to 2h**.
+  - Fixed `POST /api/launch-agent/toggle` self-kill deadlock by passing `{ deferred: true }` to `removeLaunchAgent()`.
+  - Fixed `acquireDaemonLock` TOCTOU race with atomic temp+link, added `shuttingDown` guard and `sharpnessProbe.dispose()`.
+  - Fixed `install.mjs` writing `update-state.json` after relaunch and restoring daemon on install failure; `updater.getUpdateStatus()` now clears stale `updateAvailable` automatically once upgraded.
+- **Desktop & Web UI Parity**:
+  - Extracted `renderSharpnessCard()` with singleton polling/tick timers in `web/app.js` (no more 500ms full Overview DOM rebuilds or stuck server-initiated probes), fixed undefined CSS variables, added `effort-throttled`/`invalid` verdict styling, partial `code_fix` credit display, and `sessionDetailSeq` race guard.
+  - Fixed Update Pill recovery after stale/failed relaunches, Right Drawer progress timer resume, Deep 3× RPC timeout (`300s`), saved AI provider/proxy test secret hydration, Settings message persistence after re-render, and stale V1 copy across all 8 locales.
+
+### Testing
+- Added adversarial regression tests covering sandbox escape, runaway `toJSON()`, input mutation, trailing comments, Deep 3× usage/tool merging, empty/lucky cutoff, untrusted update origins, and stale `updateAvailable` cleanup (**76/76 tests passing**).
+
 ## [0.4.5] - 2026-12-22
 
 ### Added
